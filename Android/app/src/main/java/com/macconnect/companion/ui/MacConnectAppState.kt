@@ -3,6 +3,7 @@ package com.macconnect.companion.ui
 import android.Manifest
 import android.content.Context
 import android.content.pm.PackageManager
+import android.net.Uri
 import android.os.Build
 import android.os.Handler
 import android.os.Looper
@@ -17,6 +18,13 @@ import com.macconnect.companion.clipboard.ClipboardSyncBridge
 import com.macconnect.companion.clipboard.ClipboardSyncSummary
 import com.macconnect.companion.device.DeviceCapabilityDetector
 import com.macconnect.companion.device.MacConnectForegroundService
+import com.macconnect.companion.files.AndroidMediaStorePhotoManager
+import com.macconnect.companion.files.AndroidSafStorageManager
+import com.macconnect.companion.files.AndroidTransferRecord
+import com.macconnect.companion.files.FileTransferBridge
+import com.macconnect.companion.files.FileTransferRelayClient
+import com.macconnect.companion.files.MediaAccessStatus
+import com.macconnect.companion.files.SafRootModel
 import com.macconnect.companion.networking.DiscoveredMacEndpoint
 import com.macconnect.companion.networking.DiscoveryState
 import com.macconnect.companion.networking.MacConnectWebSocketClient
@@ -60,6 +68,9 @@ class MacConnectAppState(
     private val notificationFilterStore = NotificationFilterStore(appContext)
     private val clipboardController = ClipboardSyncBridge.initialize(appContext)
     private val clipboardPrefs = appContext.getSharedPreferences("macconnect_clipboard_prefs", Context.MODE_PRIVATE)
+    private val safManager = AndroidSafStorageManager(appContext)
+    private val mediaManager = AndroidMediaStorePhotoManager(appContext)
+    private lateinit var fileRelay: FileTransferRelayClient
 
     var selectedDestination by mutableStateOf(CompanionDestination.STATUS)
     var deviceProfile by mutableStateOf(DeviceCapabilityDetector.snapshot(appContext))
@@ -87,6 +98,14 @@ class MacConnectAppState(
     var clipboardSummary by mutableStateOf<ClipboardSyncSummary?>(null)
         private set
     var clipboardFeedbackMessage by mutableStateOf<String?>(null)
+        private set
+    var safRoots by mutableStateOf<List<SafRootModel>>(emptyList())
+        private set
+    var mediaAccessStatus by mutableStateOf(MediaAccessStatus.NONE)
+        private set
+    var activeTransfers by mutableStateOf<List<AndroidTransferRecord>>(emptyList())
+        private set
+    var filesFeedbackMessage by mutableStateOf<String?>(null)
         private set
     var rationales by mutableStateOf<List<PermissionRationaleItem>>(emptyList())
         private set
@@ -152,6 +171,17 @@ class MacConnectAppState(
                 recentLogs = AppLogger.recentEntries()
             }
         }
+        fileRelay = FileTransferBridge.initialize(
+            context = appContext,
+            wsSender = { env -> wsClient.sendAuthenticatedJson(env) },
+            authChecker = { wsClient.isAuthenticated() },
+        )
+        fileRelay.coordinator.onTransfersUpdated = { list ->
+            mainHandler.post {
+                activeTransfers = list
+                recentLogs = AppLogger.recentEntries()
+            }
+        }
         pairedTrust = pairingClient.loadTrust()
         connectionState = if (pairedTrust == null) {
             SessionConnectionState.Unpaired
@@ -176,14 +206,92 @@ class MacConnectAppState(
         cameraGranted = checkPermission(appContext, Manifest.permission.CAMERA, minApi = 23)
         notificationListenerGranted = checkNotificationListenerEnabled(appContext)
         notificationPolicy = notificationFilterStore.loadPolicy()
+        safRoots = safManager.listAuthorizedRoots()
+        mediaAccessStatus = mediaManager.currentMediaAccessStatus()
+        activeTransfers = fileRelay.coordinator.snapshotTransfers()
+        wsClient.safFilesAuthorized = safRoots.isNotEmpty()
+        wsClient.mediaPhotosAuthorized = mediaAccessStatus.isAccessible
         rationales = PermissionOnboardingBuilder.buildRationales(
             apiLevel = deviceProfile.apiLevel,
             postNotificationsGranted = postNotificationsGranted,
             cameraGranted = cameraGranted,
             notificationListenerGranted = notificationListenerGranted,
+            mediaAndSafGranted = mediaAccessStatus.isAccessible || safRoots.isNotEmpty(),
             batteryOptimizationIgnored = deviceProfile.isBatteryOptimizationIgnored,
         )
         recentLogs = AppLogger.recentEntries()
+    }
+
+    fun addAuthorizedSafRoot(uri: Uri) {
+        val added = safManager.persistTreeUri(uri)
+        refreshState()
+        if (added != null) {
+            filesFeedbackMessage = "Authorized folder: ${added.displayName}"
+            if (connectionState is SessionConnectionState.Connected) {
+                wsClient.sendDeviceInfoUpdate(deviceProfile)
+                fileRelay.coordinator.syncAuthorizedRootsToMac()
+            }
+        } else {
+            filesFeedbackMessage = "Failed to authorize selected folder"
+        }
+        recentLogs = AppLogger.recentEntries()
+    }
+
+    fun removeAuthorizedSafRoot(treeUriId: String) {
+        safManager.releaseTreeUri(treeUriId)
+        refreshState()
+        if (connectionState is SessionConnectionState.Connected) {
+            wsClient.sendDeviceInfoUpdate(deviceProfile)
+            fileRelay.coordinator.syncAuthorizedRootsToMac()
+        }
+        filesFeedbackMessage = "Revoked folder authorization"
+        recentLogs = AppLogger.recentEntries()
+    }
+
+    fun sendPickedPhotosToMac(uris: List<Uri>) {
+        if (uris.isEmpty()) return
+        ioExecutor.execute {
+            val queued = fileRelay.coordinator.enqueuePickedUrisToMac(uris, isMedia = true)
+            mainHandler.post {
+                filesFeedbackMessage = if (queued > 0) {
+                    "Queued $queued photo/video transfer(s) to Mac"
+                } else {
+                    "Unable to queue photo transfer (verify active connection & size <= 2 GB)"
+                }
+                recentLogs = AppLogger.recentEntries()
+            }
+        }
+    }
+
+    fun sendPickedFilesToMac(uris: List<Uri>) {
+        if (uris.isEmpty()) return
+        ioExecutor.execute {
+            val queued = fileRelay.coordinator.enqueuePickedUrisToMac(uris, isMedia = false)
+            mainHandler.post {
+                filesFeedbackMessage = if (queued > 0) {
+                    "Queued $queued file transfer(s) to Mac"
+                } else {
+                    "Unable to queue file transfer (verify active connection & size <= 2 GB)"
+                }
+                recentLogs = AppLogger.recentEntries()
+            }
+        }
+    }
+
+    fun pauseTransfer(transferId: String) {
+        fileRelay.coordinator.applyControlAction(transferId, com.macconnect.companion.files.FileTransferAction.PAUSE)
+    }
+
+    fun resumeTransfer(transferId: String) {
+        fileRelay.coordinator.applyControlAction(transferId, com.macconnect.companion.files.FileTransferAction.RESUME)
+    }
+
+    fun cancelTransfer(transferId: String) {
+        fileRelay.coordinator.applyControlAction(transferId, com.macconnect.companion.files.FileTransferAction.CANCEL)
+    }
+
+    fun retryTransfer(transferId: String) {
+        fileRelay.coordinator.retryTransfer(transferId)
     }
 
     fun setNotificationSyncEnabled(enabled: Boolean) {
@@ -331,7 +439,9 @@ class MacConnectAppState(
                 connectionState = SessionConnectionState.Revoked
                 setClipboardSyncEnabled(false)
                 clipboardController.clearHistoryAndReset()
-                recentLogs = AppLogger.recentEntries()
+                fileRelay.stopSession(cancelTransfers = true)
+                safManager.releaseAllTreeUris()
+                refreshState()
             }
         }
     }

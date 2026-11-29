@@ -52,12 +52,19 @@ public final class AppCoordinator {
     public let clipboardStore: ClipboardSyncStore
     public var remoteClipboardSyncEnabled: Bool = false
 
+    // Phase 8 — Files & Photo Transfer state
+    public let fileTransferStore: FileTransferStore
+    public let fileTransferEngine: FileTransferEngine
+    public var remoteSafFilesEnabled: Bool = false
+    public var remoteMediaPhotosEnabled: Bool = false
+
     public let settings: SettingsStore
     private let discoveryService: DiscoveryServiceProtocol
     private let sessionManager: SessionManagerProtocol
     private let webSocketClient: WebSocketClientProtocol
     private let notificationBridge: MacNotificationBridgeProtocol
     private let pasteboardBridge: MacPasteboardBridgeProtocol
+    private let fileConsentBridge: MacFileConsentBridgeProtocol
     private let logger: AppLogger
 
     private var identityManager: MacIdentityManager?
@@ -75,6 +82,8 @@ public final class AppCoordinator {
         notificationStore: NotificationStore? = nil,
         pasteboardBridge: MacPasteboardBridgeProtocol? = nil,
         clipboardStore: ClipboardSyncStore? = nil,
+        fileConsentBridge: MacFileConsentBridgeProtocol? = nil,
+        fileTransferStore: FileTransferStore? = nil,
         logger: AppLogger = .shared
     ) {
         self.settings = settings ?? SettingsStore()
@@ -88,6 +97,16 @@ public final class AppCoordinator {
         let resolvedPasteboard = pasteboardBridge ?? SystemMacPasteboardBridge()
         self.pasteboardBridge = resolvedPasteboard
         self.clipboardStore = clipboardStore ?? ClipboardSyncStore(pasteboard: resolvedPasteboard, logger: logger)
+        self.fileConsentBridge = fileConsentBridge ?? SystemMacFileConsentBridge()
+        let resolvedFileStore = fileTransferStore ?? FileTransferStore()
+        self.fileTransferStore = resolvedFileStore
+        let engine = FileTransferEngine(logger: logger) { snapshots in
+            Task { @MainActor in
+                resolvedFileStore.updateTransfers(snapshots)
+            }
+        }
+        engine.setAuthorizedDownloadDirectory(resolvedFileStore.authorizedDownloadDirectory)
+        self.fileTransferEngine = engine
         self.systemNotificationAuthStatus = resolvedBridge.authorizationStatus
         loadInitialState()
     }
@@ -155,6 +174,8 @@ public final class AppCoordinator {
                         } else if state == .disconnected || state == .revoked || state == .unpaired {
                             self.remoteNotificationSyncEnabled = false
                             self.remoteClipboardSyncEnabled = false
+                            self.remoteSafFilesEnabled = false
+                            self.remoteMediaPhotosEnabled = false
                             self.stopPasteboardMonitorLoop()
                         }
                         self.refreshLogs()
@@ -165,6 +186,8 @@ public final class AppCoordinator {
                         guard let self else { return }
                         self.remoteNotificationSyncEnabled = info.capabilities.notificationSync
                         self.remoteClipboardSyncEnabled = info.capabilities.clipboardPush
+                        self.remoteSafFilesEnabled = info.capabilities.safFiles
+                        self.remoteMediaPhotosEnabled = info.capabilities.mediaStorePhotos
                         self.logger.log(
                             .info,
                             category: "Clipboard",
@@ -203,12 +226,16 @@ public final class AppCoordinator {
                         self.lastHeartbeatRTTMs = nil
                         self.remoteNotificationSyncEnabled = false
                         self.remoteClipboardSyncEnabled = false
+                        self.remoteSafFilesEnabled = false
+                        self.remoteMediaPhotosEnabled = false
                         self.stopPasteboardMonitorLoop()
                         self.notificationStore.clearAll()
                         self.notificationBridge.removeAllDelivered()
                         self.clipboardStore.isSyncEnabled = false
                         self.clipboardStore.autoPushFromMac = false
                         self.clipboardStore.clearHistoryAndReset()
+                        self.fileTransferEngine.purgeAllOnRevocationOrDisconnect(clearAuthorizedDirectory: true)
+                        self.fileTransferStore.clearAllOnRevocation(clearAuthorizedDirectory: true)
                         self.refreshLogs()
                     }
                 },
@@ -253,6 +280,27 @@ public final class AppCoordinator {
                         self.lastSyncDate = Date()
                         self.refreshLogs()
                     }
+                },
+                onFileRootsUpdated: { [weak self] roots in
+                    Task { @MainActor [weak self] in
+                        guard let self else { return }
+                        self.fileTransferStore.updateSafRoots(roots)
+                        self.remoteSafFilesEnabled = !roots.isEmpty
+                        self.lastSyncDate = Date()
+                        self.refreshLogs()
+                    }
+                },
+                onFileTransferProgress: { [weak self] _ in
+                    Task { @MainActor [weak self] in
+                        guard let self else { return }
+                        self.lastSyncDate = Date()
+                        self.refreshLogs()
+                    }
+                },
+                onFileTransferControl: { [weak self] _ in
+                    Task { @MainActor [weak self] in
+                        self?.refreshLogs()
+                    }
                 }
             )
 
@@ -260,6 +308,7 @@ public final class AppCoordinator {
                 identity: identity,
                 pairingManager: pairing,
                 sessionManager: sessionManager,
+                fileTransferEngine: fileTransferEngine,
                 logger: logger,
                 callbacks: callbacks
             )
@@ -427,11 +476,15 @@ public final class AppCoordinator {
             lastHeartbeatRTTMs = nil
             remoteNotificationSyncEnabled = false
             remoteClipboardSyncEnabled = false
+            remoteSafFilesEnabled = false
+            remoteMediaPhotosEnabled = false
             notificationStore.clearAll()
             notificationBridge.removeAllDelivered()
             clipboardStore.isSyncEnabled = false
             clipboardStore.autoPushFromMac = false
             clipboardStore.clearHistoryAndReset()
+            fileTransferEngine.purgeAllOnRevocationOrDisconnect(clearAuthorizedDirectory: true)
+            fileTransferStore.clearAllOnRevocation(clearAuthorizedDirectory: true)
             lastError = nil
         } catch let error as MacConnectError {
             lastError = error
@@ -441,6 +494,170 @@ public final class AppCoordinator {
             lastError = wrapped
             connectionState = .error(wrapped)
         }
+        refreshLogs()
+    }
+
+    // MARK: - Phase 8 Files & Photo Transfer Actions
+
+    public func authorizeDownloadDirectory() {
+        guard let url = fileConsentBridge.chooseDownloadDirectory() else { return }
+        fileTransferStore.setAuthorizedDownloadDirectory(url)
+        fileTransferEngine.setAuthorizedDownloadDirectory(url)
+        logger.log(.info, category: "Files", "User authorized Mac download destination folder")
+        refreshLogs()
+    }
+
+    public func browseSafDirectory(rootId: String, parentEntryId: String?, folderName: String?) async {
+        guard let deviceId = pairedDevice?.deviceId, connectionState.isConnected else { return }
+        fileTransferStore.setLoadingDirectory(true)
+        fileTransferStore.setStatusNotice(nil)
+        let cmd = RelayCommandPayload(
+            kind: "list_directory",
+            rootId: rootId,
+            parentEntryId: parentEntryId
+        )
+        do {
+            let outcome = try await fileTransferEngine.executeRelayCommand(cmd, forDeviceId: deviceId)
+            if outcome.isError {
+                fileTransferStore.setLoadingDirectory(false)
+                fileTransferStore.setStatusNotice("Unable to list phone folder")
+                return
+            }
+            let list = try JSONDecoder().decode(FileListResponsePayload.self, from: outcome.data)
+            let rootTitle = fileTransferStore.safRoots.first(where: { $0.rootId == rootId })?.displayName ?? "Folder"
+            fileTransferStore.applyDirectoryListing(list, rootName: rootTitle, folderName: folderName)
+        } catch {
+            fileTransferStore.setLoadingDirectory(false)
+            fileTransferStore.setStatusNotice("Directory browse failed: \(error.localizedDescription)")
+        }
+        refreshLogs()
+    }
+
+    public func loadPhotos(reset: Bool) async {
+        guard let deviceId = pairedDevice?.deviceId, connectionState.isConnected else { return }
+        fileTransferStore.setLoadingPhotos(true)
+        fileTransferStore.setStatusNotice(nil)
+        let cmd = RelayCommandPayload(
+            kind: "list_photos",
+            cursor: reset ? nil : fileTransferStore.nextPhotoCursor,
+            limit: 48,
+            mediaType: fileTransferStore.selectedMediaTypeFilter?.rawValue
+        )
+        do {
+            let outcome = try await fileTransferEngine.executeRelayCommand(cmd, forDeviceId: deviceId)
+            if outcome.isError {
+                fileTransferStore.setLoadingPhotos(false)
+                fileTransferStore.setStatusNotice("Gallery permission missing on Android phone")
+                return
+            }
+            let list = try JSONDecoder().decode(PhotoListResponsePayload.self, from: outcome.data)
+            fileTransferStore.applyPhotoList(list, reset: reset)
+        } catch {
+            fileTransferStore.setLoadingPhotos(false)
+            fileTransferStore.setStatusNotice("Photo gallery load failed: \(error.localizedDescription)")
+        }
+        refreshLogs()
+    }
+
+    public func ensureThumbnailLoaded(for mediaId: String) async {
+        guard let deviceId = pairedDevice?.deviceId,
+              connectionState.isConnected,
+              fileTransferStore.shouldStartThumbnailFetch(for: mediaId) else {
+            return
+        }
+        defer { fileTransferStore.finishThumbnailFetch(for: mediaId) }
+
+        let cmd = RelayCommandPayload(kind: "fetch_thumbnail", mediaId: mediaId, size: 384)
+        if let outcome = try? await fileTransferEngine.executeRelayCommand(cmd, forDeviceId: deviceId, timeoutSeconds: 12),
+           !outcome.isError,
+           !outcome.data.isEmpty {
+            fileTransferStore.storeThumbnailData(outcome.data, for: mediaId)
+        }
+    }
+
+    public func downloadSafEntry(_ entry: FileEntryPayload) async {
+        guard !entry.isDirectory,
+              let deviceId = pairedDevice?.deviceId,
+              connectionState.isConnected else {
+            return
+        }
+        guard fileTransferStore.authorizedDownloadDirectory != nil else {
+            fileTransferStore.setStatusNotice("Authorize a Mac download folder before downloading.")
+            return
+        }
+        let transferId = UUID().uuidString
+        let cmd = RelayCommandPayload(
+            kind: "download_source",
+            transferId: transferId,
+            sourceKind: "saf",
+            sourceId: entry.entryId,
+            conflictPolicy: fileTransferStore.conflictPolicy.rawValue
+        )
+        fileTransferEngine.enqueueCommand(cmd, forDeviceId: deviceId)
+        fileTransferStore.setStatusNotice("Queued download: \(entry.name)")
+        logger.log(.info, category: "Files", "Requested SAF download id=\(transferId.prefix(8)) bytes=\(entry.sizeBytes)")
+        refreshLogs()
+    }
+
+    public func downloadPhotos(_ items: [PhotoItemPayload]) async {
+        guard let deviceId = pairedDevice?.deviceId,
+              connectionState.isConnected,
+              !items.isEmpty,
+              items.count <= FileTransferValidator.maxBatchPhotoCount else {
+            return
+        }
+        guard fileTransferStore.authorizedDownloadDirectory != nil else {
+            fileTransferStore.setStatusNotice("Authorize a Mac download folder before downloading photos.")
+            return
+        }
+        for item in items {
+            let transferId = UUID().uuidString
+            let cmd = RelayCommandPayload(
+                kind: "download_source",
+                transferId: transferId,
+                sourceKind: "photo",
+                sourceId: item.mediaId,
+                conflictPolicy: fileTransferStore.conflictPolicy.rawValue
+            )
+            fileTransferEngine.enqueueCommand(cmd, forDeviceId: deviceId)
+        }
+        fileTransferStore.setStatusNotice("Queued \(items.count) photo/video download(s)")
+        logger.log(.info, category: "Files", "Requested batch photo download count=\(items.count)")
+        refreshLogs()
+    }
+
+    public func uploadFilesToAndroid(targetParentEntryId: String) {
+        guard let deviceId = pairedDevice?.deviceId, connectionState.isConnected else { return }
+        let selectedURLs = fileConsentBridge.pickFilesToUpload()
+        guard !selectedURLs.isEmpty else { return }
+
+        var stagedCount = 0
+        for fileURL in selectedURLs {
+            do {
+                let initPayload = try fileTransferEngine.stageMacToPhoneUpload(
+                    ownerDeviceId: deviceId,
+                    sourceFileURL: fileURL,
+                    targetParentEntryId: targetParentEntryId,
+                    conflictPolicy: fileTransferStore.conflictPolicy
+                )
+                let cmd = RelayCommandPayload(kind: "upload_target", initPayload: initPayload)
+                fileTransferEngine.enqueueCommand(cmd, forDeviceId: deviceId)
+                stagedCount += 1
+            } catch {
+                fileTransferStore.setStatusNotice("Skipped \(fileURL.lastPathComponent): \(error.localizedDescription)")
+            }
+        }
+        if stagedCount > 0 {
+            fileTransferStore.setStatusNotice("Queued \(stagedCount) upload(s) to Android folder")
+        }
+        refreshLogs()
+    }
+
+    public func controlTransfer(_ transferId: UUID, action: FileTransferAction) {
+        let deviceId = pairedDevice?.deviceId
+        let ctrl = FileTransferControlPayload(transferId: transferId, action: action)
+        fileTransferEngine.applyControl(ctrl, ownerDeviceId: deviceId)
+        _ = macServer?.sendProtocolEnvelope(type: .fileTransferControl, payload: ctrl)
         refreshLogs()
     }
 
@@ -650,8 +867,10 @@ public final class AppCoordinator {
                 id: "files",
                 title: "SAF Files & Photos",
                 symbolName: "folder",
-                statusText: "Phase 8",
-                isAvailableNow: false
+                statusText: connectionState.isConnected
+                    ? "Active (\(fileTransferStore.safRoots.count) SAF roots)"
+                    : "Ready (Phase 8)",
+                isAvailableNow: true
             ),
             FeatureIndicator(
                 id: "calls",

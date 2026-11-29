@@ -56,7 +56,7 @@ public struct RootSplitView: View {
         case .notifications:
             NotificationsView(coordinator: coordinator)
         case .files:
-            FilesShellView(coordinator: coordinator)
+            FilesView(coordinator: coordinator)
         case .screenMirroring:
             ScreenMirroringShellView(coordinator: coordinator)
         case .calls:

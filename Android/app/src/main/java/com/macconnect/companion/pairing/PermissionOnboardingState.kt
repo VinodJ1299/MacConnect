@@ -6,7 +6,7 @@ enum class PermissionCategory {
     CAMERA_QR_PAIRING,
     NOTIFICATION_LISTENER_ACCESS,
     BATTERY_OPTIMIZATION,
-    MEDIA_AND_SAF_FUTURE,
+    MEDIA_AND_SAF_ACCESS,
 }
 
 data class PermissionRationaleItem(
@@ -28,6 +28,7 @@ object PermissionOnboardingBuilder {
         postNotificationsGranted: Boolean,
         cameraGranted: Boolean = false,
         notificationListenerGranted: Boolean = false,
+        mediaAndSafGranted: Boolean = false,
         batteryOptimizationIgnored: Boolean,
     ): List<PermissionRationaleItem> {
         return buildList {
@@ -85,12 +86,12 @@ object PermissionOnboardingBuilder {
             )
             add(
                 PermissionRationaleItem(
-                    category = PermissionCategory.MEDIA_AND_SAF_FUTURE,
+                    category = PermissionCategory.MEDIA_AND_SAF_ACCESS,
                     title = "Scoped Folder & Photo Access (SAF / MediaStore)",
-                    rationale = "Shares only folders and photos you explicitly authorize with your Mac.",
-                    phaseNote = "Requested in Phase 8",
+                    rationale = "Shares only folders you explicitly grant via the system folder picker and photos/videos you authorize for transfer with your Mac.",
+                    phaseNote = "Active in Phase 8",
                     isRequiredNow = false,
-                    isGranted = false,
+                    isGranted = mediaAndSafGranted,
                 ),
             )
         }

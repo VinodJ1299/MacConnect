@@ -26,6 +26,9 @@ import androidx.compose.runtime.Composable
 import androidx.compose.ui.Modifier
 import androidx.compose.ui.text.font.FontFamily
 import androidx.compose.ui.unit.dp
+import com.macconnect.companion.files.FileTransferAction
+import com.macconnect.companion.files.FileTransferState
+import com.macconnect.companion.files.MediaAccessStatus
 import com.macconnect.companion.networking.DiscoveryState
 import com.macconnect.companion.networking.SessionConnectionState
 
@@ -37,6 +40,10 @@ fun MainNavigationShell(
     onRequestCameraPermission: () -> Unit,
     onOpenNotificationListenerSettings: () -> Unit,
     onOpenBatterySettings: () -> Unit,
+    onRequestMediaPermission: () -> Unit = {},
+    onAddSafFolder: () -> Unit = {},
+    onPickPhotosToSend: () -> Unit = {},
+    onPickFilesToSend: () -> Unit = {},
 ) {
     Scaffold(
         topBar = {
@@ -82,7 +89,15 @@ fun MainNavigationShell(
             }
 
             when (state.selectedDestination) {
-                CompanionDestination.STATUS -> StatusTab(state, onRequestCameraPermission, onOpenNotificationListenerSettings)
+                CompanionDestination.STATUS -> StatusTab(
+                    state = state,
+                    onRequestCameraPermission = onRequestCameraPermission,
+                    onOpenNotificationListenerSettings = onOpenNotificationListenerSettings,
+                    onRequestMediaPermission = onRequestMediaPermission,
+                    onAddSafFolder = onAddSafFolder,
+                    onPickPhotosToSend = onPickPhotosToSend,
+                    onPickFilesToSend = onPickFilesToSend,
+                )
                 CompanionDestination.DISCOVER -> DiscoverTab(state)
                 CompanionDestination.PERMISSIONS -> PermissionsOnboardingScreen(
                     rationales = state.rationales,
@@ -90,6 +105,7 @@ fun MainNavigationShell(
                     onRequestCameraPermission = onRequestCameraPermission,
                     onOpenNotificationListenerSettings = onOpenNotificationListenerSettings,
                     onOpenBatterySettings = onOpenBatterySettings,
+                    onRequestMediaAndSafAccess = onRequestMediaPermission,
                 )
                 CompanionDestination.DIAGNOSTICS -> DiagnosticsTab(state)
             }
@@ -102,6 +118,10 @@ private fun StatusTab(
     state: MacConnectAppState,
     onRequestCameraPermission: () -> Unit,
     onOpenNotificationListenerSettings: () -> Unit,
+    onRequestMediaPermission: () -> Unit,
+    onAddSafFolder: () -> Unit,
+    onPickPhotosToSend: () -> Unit,
+    onPickFilesToSend: () -> Unit,
 ) {
     val profile = state.deviceProfile
     val trust = state.pairedTrust
@@ -310,6 +330,82 @@ private fun StatusTab(
                             style = MaterialTheme.typography.bodySmall,
                             color = MaterialTheme.colorScheme.primary,
                         )
+                    }
+                }
+            }
+        }
+
+        item {
+            Card(modifier = Modifier.fillMaxWidth()) {
+                Column(modifier = Modifier.padding(16.dp), verticalArrangement = Arrangement.spacedBy(8.dp)) {
+                    Text("Files & Photo Transfer (Phase 8)", style = MaterialTheme.typography.titleMedium)
+                    val mediaText = when (state.mediaAccessStatus) {
+                        MediaAccessStatus.FULL -> "Gallery Access: Full"
+                        MediaAccessStatus.PARTIAL_USER_SELECTED -> "Gallery Access: Selected Photos"
+                        MediaAccessStatus.NONE -> "Gallery Access: Not Granted (Photo Picker Still Available)"
+                    }
+                    Text(
+                        "$mediaText • Authorized SAF Folders: ${state.safRoots.size}",
+                        style = MaterialTheme.typography.bodySmall,
+                        color = MaterialTheme.colorScheme.onSurfaceVariant,
+                    )
+                    Row(horizontalArrangement = Arrangement.spacedBy(8.dp)) {
+                        Button(onClick = onAddSafFolder) {
+                            Text("Add SAF Folder")
+                        }
+                        if (state.mediaAccessStatus != MediaAccessStatus.FULL) {
+                            OutlinedButton(onClick = onRequestMediaPermission) {
+                                Text("Allow Gallery")
+                            }
+                        }
+                    }
+                    state.safRoots.forEach { root ->
+                        Row(
+                            modifier = Modifier.fillMaxWidth(),
+                            horizontalArrangement = Arrangement.SpaceBetween,
+                        ) {
+                            Text(root.displayName, modifier = Modifier.weight(1f), style = MaterialTheme.typography.bodySmall)
+                            TextButton(onClick = { state.removeAuthorizedSafRoot(root.treeUriId) }) {
+                                Text("Revoke")
+                            }
+                        }
+                    }
+                    Row(horizontalArrangement = Arrangement.spacedBy(8.dp)) {
+                        Button(
+                            onClick = onPickPhotosToSend,
+                            enabled = state.connectionState is SessionConnectionState.Connected,
+                        ) {
+                            Text("Send Photos")
+                        }
+                        OutlinedButton(
+                            onClick = onPickFilesToSend,
+                            enabled = state.connectionState is SessionConnectionState.Connected,
+                        ) {
+                            Text("Send Files")
+                        }
+                    }
+                    state.filesFeedbackMessage?.let { msg ->
+                        Text(msg, style = MaterialTheme.typography.bodySmall, color = MaterialTheme.colorScheme.primary)
+                    }
+                    state.activeTransfers.take(5).forEach { tx ->
+                        Column(verticalArrangement = Arrangement.spacedBy(4.dp)) {
+                            Text(
+                                "${tx.fileName} • ${tx.state.wireValue} (${tx.bytesTransferred}/${tx.totalBytes} B)",
+                                style = MaterialTheme.typography.bodySmall,
+                            )
+                            Row(horizontalArrangement = Arrangement.spacedBy(6.dp)) {
+                                if (tx.state == FileTransferState.IN_PROGRESS) {
+                                    TextButton(onClick = { state.pauseTransfer(tx.transferId) }) { Text("Pause") }
+                                } else if (tx.state == FileTransferState.PAUSED) {
+                                    TextButton(onClick = { state.resumeTransfer(tx.transferId) }) { Text("Resume") }
+                                } else if (tx.state == FileTransferState.FAILED) {
+                                    TextButton(onClick = { state.retryTransfer(tx.transferId) }) { Text("Retry") }
+                                }
+                                if (tx.state == FileTransferState.QUEUED || tx.state == FileTransferState.IN_PROGRESS || tx.state == FileTransferState.PAUSED) {
+                                    TextButton(onClick = { state.cancelTransfer(tx.transferId) }) { Text("Cancel") }
+                                }
+                            }
+                        }
                     }
                 }
             }

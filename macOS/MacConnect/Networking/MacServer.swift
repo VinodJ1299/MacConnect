@@ -6,6 +6,7 @@ import Network
 struct HTTPRequest {
     let method: String
     let path: String
+    let queryItems: [String: String]
     let headers: [String: String]
     let body: Data
 }
@@ -23,6 +24,9 @@ public final class MacServer: @unchecked Sendable {
         public let onNotificationRemoved: @Sendable (NotificationRemovedPayload) -> Void
         public let onClipboardPush: @Sendable (ClipboardPushPayload) -> Void
         public let onClipboardAck: @Sendable (ClipboardAckPayload) -> Void
+        public let onFileRootsUpdated: @Sendable ([SafRootPayload]) -> Void
+        public let onFileTransferProgress: @Sendable (FileTransferProgressPayload) -> Void
+        public let onFileTransferControl: @Sendable (FileTransferControlPayload) -> Void
 
         public init(
             onListenerReady: @escaping @Sendable (UInt16) -> Void,
@@ -34,7 +38,10 @@ public final class MacServer: @unchecked Sendable {
             onNotificationPosted: @escaping @Sendable (NotificationPostedPayload) -> Void = { _ in },
             onNotificationRemoved: @escaping @Sendable (NotificationRemovedPayload) -> Void = { _ in },
             onClipboardPush: @escaping @Sendable (ClipboardPushPayload) -> Void = { _ in },
-            onClipboardAck: @escaping @Sendable (ClipboardAckPayload) -> Void = { _ in }
+            onClipboardAck: @escaping @Sendable (ClipboardAckPayload) -> Void = { _ in },
+            onFileRootsUpdated: @escaping @Sendable ([SafRootPayload]) -> Void = { _ in },
+            onFileTransferProgress: @escaping @Sendable (FileTransferProgressPayload) -> Void = { _ in },
+            onFileTransferControl: @escaping @Sendable (FileTransferControlPayload) -> Void = { _ in }
         ) {
             self.onListenerReady = onListenerReady
             self.onListenerFailed = onListenerFailed
@@ -46,12 +53,16 @@ public final class MacServer: @unchecked Sendable {
             self.onNotificationRemoved = onNotificationRemoved
             self.onClipboardPush = onClipboardPush
             self.onClipboardAck = onClipboardAck
+            self.onFileRootsUpdated = onFileRootsUpdated
+            self.onFileTransferProgress = onFileTransferProgress
+            self.onFileTransferControl = onFileTransferControl
         }
     }
 
     private let identity: MacIdentityManager
     private let pairingManager: PairingManager
     private let sessionManager: SessionManagerProtocol
+    public let fileTransferEngine: FileTransferEngine
     private let logger: AppLogger
     private let callbacks: Callbacks
 
@@ -65,12 +76,14 @@ public final class MacServer: @unchecked Sendable {
         identity: MacIdentityManager,
         pairingManager: PairingManager,
         sessionManager: SessionManagerProtocol,
+        fileTransferEngine: FileTransferEngine? = nil,
         logger: AppLogger = .shared,
         callbacks: Callbacks
     ) {
         self.identity = identity
         self.pairingManager = pairingManager
         self.sessionManager = sessionManager
+        self.fileTransferEngine = fileTransferEngine ?? FileTransferEngine(logger: logger)
         self.logger = logger
         self.callbacks = callbacks
     }
@@ -203,7 +216,8 @@ public final class MacServer: @unchecked Sendable {
             if let data {
                 accumulated.append(data)
             }
-            if accumulated.count > 262_144 {
+            let maxAllowedBytes = Self.isChunkUploadBuffer(accumulated) ? 524_288 : 262_144
+            if accumulated.count > maxAllowedBytes {
                 self.sendHTTPJSON(
                     on: connection,
                     statusCode: 400,
@@ -283,6 +297,7 @@ public final class MacServer: @unchecked Sendable {
 
         if req.method == "POST", req.path == "/v1/auth/revoke" {
             try? sessionManager.revokePairedDevice()
+            fileTransferEngine.purgeAllOnRevocationOrDisconnect(clearAuthorizedDirectory: true)
             callbacks.onPeerRevoked()
             sendHTTPJSON(on: connection, statusCode: 200, statusText: "OK", body: ["revoked": true])
             disconnectClient()
@@ -318,6 +333,94 @@ public final class MacServer: @unchecked Sendable {
            req.headers["upgrade"]?.lowercased() == "websocket",
            let wsKey = req.headers["sec-websocket-key"] {
             upgradeToWebSocket(on: connection, wsKey: wsKey, expectedDeviceId: deviceId)
+            return
+        }
+
+        // Phase 8 — Authenticated SAF / MediaStore Relay & Chunked Transfer Endpoints
+        if req.method == "POST", req.path == "/v1/files/catalog/roots" {
+            guard let rootsPayload = try? JSONDecoder().decode(FileRootsResponsePayload.self, from: req.body) else {
+                sendHTTPJSON(on: connection, statusCode: 400, statusText: "Bad Request", body: ErrorPayload(code: .invalidEnvelope, category: "transfer", message: "Invalid roots payload", retryable: false, retryAfterMs: nil, details: nil))
+                return
+            }
+            callbacks.onFileRootsUpdated(rootsPayload.roots)
+            sendHTTPJSON(on: connection, statusCode: 200, statusText: "OK", body: ["accepted": rootsPayload.roots.count])
+            return
+        }
+
+        if req.method == "GET", req.path == "/v1/transfers/commands/next" {
+            let waitMs = Int(req.queryItems["waitMs"] ?? "12000") ?? 12_000
+            let commands = await fileTransferEngine.awaitNextCommands(forDeviceId: deviceId, waitMs: waitMs)
+            if commands.isEmpty {
+                sendHTTPData(on: connection, statusCode: 204, statusText: "No Content", contentType: "application/json", data: Data())
+            } else {
+                sendHTTPJSON(on: connection, statusCode: 200, statusText: "OK", body: commands)
+            }
+            return
+        }
+
+        if req.method == "POST", req.path.hasPrefix("/v1/transfers/commands/"), req.path.hasSuffix("/response") {
+            let requestId = Self.extractPathSegment(req.path, prefix: "/v1/transfers/commands/", suffix: "/response")
+            let isError = req.headers["x-macconnect-command-error"]?.lowercased() == "true"
+            let contentType = req.headers["content-type"] ?? "application/json"
+            let accepted = !requestId.isEmpty && fileTransferEngine.completeCommandResponse(
+                requestId: requestId,
+                fromDeviceId: deviceId,
+                contentType: contentType,
+                data: req.body,
+                isError: isError
+            )
+            if accepted {
+                sendHTTPJSON(on: connection, statusCode: 200, statusText: "OK", body: ["accepted": true])
+            } else {
+                sendHTTPJSON(on: connection, statusCode: 404, statusText: "Not Found", body: ErrorPayload(code: .notFound, category: "transfer", message: "Unknown or mismatched command requestId", retryable: false, retryAfterMs: nil, details: nil))
+            }
+            return
+        }
+
+        if req.method == "POST", req.path == "/v1/files/transfer/init" {
+            guard let initPayload = try? JSONDecoder().decode(FileTransferInitPayload.self, from: req.body) else {
+                sendHTTPJSON(on: connection, statusCode: 400, statusText: "Bad Request", body: ErrorPayload(code: .invalidEnvelope, category: "transfer", message: "Malformed file_transfer_init", retryable: false, retryAfterMs: nil, details: nil))
+                return
+            }
+            let resp = fileTransferEngine.handleInitDownloadFromPhone(initPayload, ownerDeviceId: deviceId)
+            sendHTTPData(on: connection, statusCode: resp.statusCode, statusText: Self.httpStatusText(resp.statusCode), contentType: "application/json", data: resp.data)
+            return
+        }
+
+        if req.method == "PUT", req.path.hasPrefix("/v1/files/transfer/"), req.path.hasSuffix("/chunk") {
+            let idStr = Self.extractPathSegment(req.path, prefix: "/v1/files/transfer/", suffix: "/chunk")
+            guard let transferId = UUID(uuidString: idStr) else {
+                sendHTTPJSON(on: connection, statusCode: 400, statusText: "Bad Request", body: ErrorPayload(code: .invalidEnvelope, category: "transfer", message: "Invalid transferId", retryable: false, retryAfterMs: nil, details: nil))
+                return
+            }
+            let resp = fileTransferEngine.handleIncomingChunk(
+                transferId: transferId,
+                ownerDeviceId: deviceId,
+                contentRangeHeader: req.headers["content-range"],
+                chunkData: req.body
+            )
+            sendHTTPData(on: connection, statusCode: resp.statusCode, statusText: Self.httpStatusText(resp.statusCode), contentType: "application/json", data: resp.data)
+            return
+        }
+
+        if req.method == "GET", req.path.hasPrefix("/v1/files/transfer/"), req.path.hasSuffix("/chunk") {
+            let idStr = Self.extractPathSegment(req.path, prefix: "/v1/files/transfer/", suffix: "/chunk")
+            guard let transferId = UUID(uuidString: idStr) else {
+                sendHTTPJSON(on: connection, statusCode: 400, statusText: "Bad Request", body: ErrorPayload(code: .invalidEnvelope, category: "transfer", message: "Invalid transferId", retryable: false, retryAfterMs: nil, details: nil))
+                return
+            }
+            let res = fileTransferEngine.readUploadChunk(
+                transferId: transferId,
+                ownerDeviceId: deviceId,
+                rangeHeader: req.headers["range"]
+            )
+            if let data = res.data {
+                var extra: [String: String] = [:]
+                if let cr = res.contentRange { extra["Content-Range"] = cr }
+                sendHTTPData(on: connection, statusCode: res.statusCode, statusText: Self.httpStatusText(res.statusCode), contentType: "application/octet-stream", extraHeaders: extra, data: data)
+            } else if let err = res.error {
+                sendHTTPJSON(on: connection, statusCode: res.statusCode, statusText: Self.httpStatusText(res.statusCode), body: err)
+            }
             return
         }
 
@@ -511,7 +614,7 @@ public final class MacServer: @unchecked Sendable {
             let ack = AuthAckPayload(
                 authenticated: true,
                 sessionId: UUID(),
-                grantedScopes: ["telemetry", "notifications", "clipboard"]
+                grantedScopes: ["telemetry", "notifications", "clipboard", "files"]
             )
             let ackEnv = ProtocolEnvelope(
                 type: .authAck,
@@ -597,6 +700,20 @@ public final class MacServer: @unchecked Sendable {
             } else {
                 logger.log(.warning, category: "Clipboard", "Failed to decode clipboard.ack payload bytes=\(data.count)")
             }
+        case .fileTransferProgress:
+            if let progEnv = try? JSONDecoder().decode(ProtocolEnvelope<FileTransferProgressPayload>.self, from: data) {
+                fileTransferEngine.updateFromPhoneProgress(progEnv.payload, ownerDeviceId: expectedDeviceId)
+                callbacks.onFileTransferProgress(progEnv.payload)
+            } else {
+                logger.log(.warning, category: "Files", "Failed to decode file.transfer_progress payload")
+            }
+        case .fileTransferControl:
+            if let ctrlEnv = try? JSONDecoder().decode(ProtocolEnvelope<FileTransferControlPayload>.self, from: data) {
+                fileTransferEngine.applyControl(ctrlEnv.payload, ownerDeviceId: expectedDeviceId)
+                callbacks.onFileTransferControl(ctrlEnv.payload)
+            } else {
+                logger.log(.warning, category: "Files", "Failed to decode file.transfer_control payload")
+            }
         default:
             break
         }
@@ -671,12 +788,27 @@ public final class MacServer: @unchecked Sendable {
 
     private func sendHTTPJSON<T: Encodable>(on connection: NWConnection, statusCode: Int, statusText: String, body: T) {
         let jsonData = (try? JSONEncoder().encode(body)) ?? Data("{}".utf8)
-        let header = "HTTP/1.1 \(statusCode) \(statusText)\r\n" +
-            "Content-Type: application/json\r\n" +
-            "Content-Length: \(jsonData.count)\r\n" +
-            "Connection: close\r\n\r\n"
+        sendHTTPData(on: connection, statusCode: statusCode, statusText: statusText, contentType: "application/json", data: jsonData)
+    }
+
+    private func sendHTTPData(
+        on connection: NWConnection,
+        statusCode: Int,
+        statusText: String,
+        contentType: String,
+        extraHeaders: [String: String] = [:],
+        data: Data
+    ) {
+        var header = "HTTP/1.1 \(statusCode) \(statusText)\r\n" +
+            "Content-Type: \(contentType)\r\n" +
+            "Content-Length: \(data.count)\r\n" +
+            "Connection: close\r\n"
+        for (k, v) in extraHeaders {
+            header += "\(k): \(v)\r\n"
+        }
+        header += "\r\n"
         var full = Data(header.utf8)
-        full.append(jsonData)
+        full.append(data)
         connection.send(content: full, completion: .contentProcessed { _ in
             connection.cancel()
         })
@@ -712,8 +844,30 @@ public final class MacServer: @unchecked Sendable {
         guard data.count >= bodyStart + contentLength else { return nil }
 
         let body = Data(data[bodyStart..<(bodyStart + contentLength)])
-        let pathOnly = String(parts[1].split(separator: "?").first ?? parts[1])
-        return HTTPRequest(method: String(parts[0]), path: pathOnly, headers: headers, body: body)
+        let rawTarget = String(parts[1])
+        let comps = URLComponents(string: rawTarget)
+        let pathOnly = comps?.path ?? String(rawTarget.split(separator: "?").first ?? parts[1])
+        var queryItems: [String: String] = [:]
+        for item in comps?.queryItems ?? [] {
+            if let val = item.value {
+                queryItems[item.name] = val
+            }
+        }
+        return HTTPRequest(method: String(parts[0]), path: pathOnly, queryItems: queryItems, headers: headers, body: body)
+    }
+
+    private static func isChunkUploadBuffer(_ data: Data) -> Bool {
+        let prefixCount = min(data.count, 160)
+        guard let head = String(data: data.prefix(prefixCount), encoding: .utf8) else { return false }
+        return head.hasPrefix("PUT /v1/files/transfer/") || head.hasPrefix("POST /v1/transfers/commands/")
+    }
+
+    private static func extractPathSegment(_ path: String, prefix: String, suffix: String) -> String {
+        guard path.hasPrefix(prefix), path.hasSuffix(suffix) else { return "" }
+        let start = path.index(path.startIndex, offsetBy: prefix.count)
+        let end = path.index(path.endIndex, offsetBy: -suffix.count)
+        guard start < end else { return "" }
+        return String(path[start..<end])
     }
 
     private static func extractBearerToken(from header: String?) -> String? {
@@ -731,10 +885,15 @@ public final class MacServer: @unchecked Sendable {
     private static func httpStatusText(_ code: Int) -> String {
         switch code {
         case 200: return "OK"
+        case 204: return "No Content"
+        case 206: return "Partial Content"
         case 400: return "Bad Request"
         case 401: return "Unauthorized"
         case 403: return "Forbidden"
         case 404: return "Not Found"
+        case 409: return "Conflict"
+        case 416: return "Range Not Satisfiable"
+        case 422: return "Unprocessable Entity"
         case 429: return "Too Many Requests"
         default: return "Internal Server Error"
         }

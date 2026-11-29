@@ -28,6 +28,7 @@ fun PermissionsOnboardingScreen(
     onRequestCameraPermission: () -> Unit,
     onOpenNotificationListenerSettings: () -> Unit,
     onOpenBatterySettings: () -> Unit,
+    onRequestMediaAndSafAccess: () -> Unit = {},
     modifier: Modifier = Modifier,
 ) {
     LazyColumn(
@@ -92,6 +93,11 @@ fun PermissionsOnboardingScreen(
                         Spacer(modifier = Modifier.height(10.dp))
                         OutlinedButton(onClick = onOpenBatterySettings) {
                             Text("Open App Battery Settings")
+                        }
+                    } else if (item.category == PermissionCategory.MEDIA_AND_SAF_ACCESS) {
+                        Spacer(modifier = Modifier.height(10.dp))
+                        Button(onClick = onRequestMediaAndSafAccess) {
+                            Text(if (item.isGranted) "Manage Media & Folders" else "Grant Media Access")
                         }
                     }
                 }

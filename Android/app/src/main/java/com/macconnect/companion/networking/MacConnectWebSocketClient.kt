@@ -4,6 +4,7 @@ import android.util.Base64
 import com.macconnect.companion.clipboard.ClipboardSyncBridge
 import com.macconnect.companion.clipboard.ClipboardSyncController
 import com.macconnect.companion.device.DeviceProfileSnapshot
+import com.macconnect.companion.files.FileTransferBridge
 import com.macconnect.companion.notifications.NotificationSyncBridge
 import com.macconnect.companion.pairing.PairedMacTrust
 import com.macconnect.companion.pairing.PairingClient
@@ -106,6 +107,12 @@ class MacConnectWebSocketClient(
     @Volatile
     private var currentProfile: DeviceProfileSnapshot? = null
 
+    @Volatile
+    var safFilesAuthorized: Boolean = false
+
+    @Volatile
+    var mediaPhotosAuthorized: Boolean = false
+
     fun connect(trust: PairedMacTrust, profile: DeviceProfileSnapshot) {
         currentTrust = trust
         currentProfile = profile
@@ -132,6 +139,7 @@ class MacConnectWebSocketClient(
         sessionAuthenticated.set(false)
         NotificationSyncBridge.unregisterTransport(this)
         ClipboardSyncBridge.getOrNull()?.unregisterTransport(this)
+        FileTransferBridge.getOrNull()?.stopSession(cancelTransfers = false)
         cancelTimers()
         activeSocket?.close(1000, "User disconnected")
         activeSocket = null
@@ -187,6 +195,7 @@ class MacConnectWebSocketClient(
                     sessionAuthenticated.set(false)
                     NotificationSyncBridge.unregisterTransport(this@MacConnectWebSocketClient)
                     ClipboardSyncBridge.getOrNull()?.unregisterTransport(this@MacConnectWebSocketClient)
+                    FileTransferBridge.getOrNull()?.stopSession(cancelTransfers = false)
                     cancelTimers()
                     if (shouldStayConnected.get()) {
                         scheduleReconnect()
@@ -199,6 +208,7 @@ class MacConnectWebSocketClient(
                     sessionAuthenticated.set(false)
                     NotificationSyncBridge.unregisterTransport(this@MacConnectWebSocketClient)
                     ClipboardSyncBridge.getOrNull()?.unregisterTransport(this@MacConnectWebSocketClient)
+                    FileTransferBridge.getOrNull()?.stopSession(cancelTransfers = false)
                     cancelTimers()
                     val code = response?.code
                     AppLogger.log(LogLevel.WARN, "WebSocket", "WebSocket failure code=$code: ${t.message}")
@@ -268,6 +278,9 @@ class MacConnectWebSocketClient(
                     sessionAuthenticated.set(true)
                     NotificationSyncBridge.registerTransport(deviceId, this)
                     ClipboardSyncBridge.getOrNull()?.registerTransport(deviceId, this)
+                    currentTrust?.let { trust ->
+                        FileTransferBridge.getOrNull()?.startSession(trust, deviceId)
+                    }
                     val scopes = payload.optJSONArray("grantedScopes")?.toString() ?: "[]"
                     AppLogger.log(
                         LogLevel.INFO,
@@ -308,6 +321,12 @@ class MacConnectWebSocketClient(
                     }
                 }
             }
+
+            MessageType.FILE_TRANSFER_CONTROL.wireValue -> {
+                if (sessionAuthenticated.get()) {
+                    FileTransferBridge.getOrNull()?.coordinator?.handleIncomingWsControl(payload)
+                }
+            }
         }
     }
 
@@ -326,8 +345,8 @@ class MacConnectWebSocketClient(
                 JSONObject().apply {
                     put("wirelessAdb", true)
                     put("notificationSync", NotificationSyncBridge.listenerConnected && NotificationSyncBridge.getPolicy().syncEnabled)
-                    put("safFiles", false)
-                    put("mediaStorePhotos", false)
+                    put("safFiles", safFilesAuthorized)
+                    put("mediaStorePhotos", mediaPhotosAuthorized)
                     put("callNotifications", false)
                     put("callControlRole", "none")
                     put("clipboardPush", ClipboardSyncBridge.getOrNull()?.getPolicy()?.syncEnabled == true)

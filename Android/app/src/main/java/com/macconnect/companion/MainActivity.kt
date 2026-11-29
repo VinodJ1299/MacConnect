@@ -10,7 +10,9 @@ import androidx.activity.ComponentActivity
 import androidx.activity.compose.rememberLauncherForActivityResult
 import androidx.activity.compose.setContent
 import androidx.activity.enableEdgeToEdge
+import androidx.activity.result.PickVisualMediaRequest
 import androidx.activity.result.contract.ActivityResultContracts
+import com.macconnect.companion.files.FileTransferValidator
 import androidx.compose.runtime.DisposableEffect
 import androidx.compose.runtime.LaunchedEffect
 import androidx.compose.runtime.getValue
@@ -78,6 +80,28 @@ class MainActivity : ComponentActivity() {
             ) {
                 appState.refreshState()
             }
+            val mediaPermissionLauncher = rememberLauncherForActivityResult(
+                contract = ActivityResultContracts.RequestMultiplePermissions(),
+            ) {
+                appState.refreshState()
+            }
+            val addSafFolderLauncher = rememberLauncherForActivityResult(
+                contract = ActivityResultContracts.OpenDocumentTree(),
+            ) { uri ->
+                if (uri != null) {
+                    appState.addAuthorizedSafRoot(uri)
+                }
+            }
+            val pickPhotosLauncher = rememberLauncherForActivityResult(
+                contract = ActivityResultContracts.PickMultipleVisualMedia(FileTransferValidator.MAX_BATCH_PHOTO_COUNT),
+            ) { uris ->
+                appState.sendPickedPhotosToMac(uris)
+            }
+            val pickFilesLauncher = rememberLauncherForActivityResult(
+                contract = ActivityResultContracts.OpenMultipleDocuments(),
+            ) { uris ->
+                appState.sendPickedFilesToMac(uris)
+            }
 
             MacConnectTheme {
                 MainNavigationShell(
@@ -99,6 +123,32 @@ class MainActivity : ComponentActivity() {
                             Uri.fromParts("package", packageName, null),
                         )
                         startActivity(intent)
+                    },
+                    onRequestMediaPermission = {
+                        val perms = when {
+                            Build.VERSION.SDK_INT >= 34 -> arrayOf(
+                                Manifest.permission.READ_MEDIA_IMAGES,
+                                Manifest.permission.READ_MEDIA_VIDEO,
+                                Manifest.permission.READ_MEDIA_VISUAL_USER_SELECTED,
+                            )
+                            Build.VERSION.SDK_INT == 33 -> arrayOf(
+                                Manifest.permission.READ_MEDIA_IMAGES,
+                                Manifest.permission.READ_MEDIA_VIDEO,
+                            )
+                            else -> arrayOf(Manifest.permission.READ_EXTERNAL_STORAGE)
+                        }
+                        mediaPermissionLauncher.launch(perms)
+                    },
+                    onAddSafFolder = {
+                        addSafFolderLauncher.launch(null)
+                    },
+                    onPickPhotosToSend = {
+                        pickPhotosLauncher.launch(
+                            PickVisualMediaRequest(ActivityResultContracts.PickVisualMedia.ImageAndVideo),
+                        )
+                    },
+                    onPickFilesToSend = {
+                        pickFilesLauncher.launch(arrayOf("*/*"))
                     },
                 )
             }
