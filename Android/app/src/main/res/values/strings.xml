@@ -1,0 +1,5 @@
+<resources>
+    <string name="app_name">MacConnect</string>
+    <string name="service_channel_name">MacConnect Session</string>
+    <string name="service_channel_description">Displays active Wi-Fi companion status between your Android phone and Mac.</string>
+</resources>

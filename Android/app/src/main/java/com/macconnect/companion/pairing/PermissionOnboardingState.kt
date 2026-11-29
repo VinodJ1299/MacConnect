@@ -1,0 +1,96 @@
+package com.macconnect.companion.pairing
+
+enum class PermissionCategory {
+    LOCAL_NETWORK,
+    NOTIFICATIONS_RUNTIME,
+    BATTERY_OPTIMIZATION,
+    CAMERA_QR_FUTURE,
+    NOTIFICATION_LISTENER_FUTURE,
+    MEDIA_AND_SAF_FUTURE,
+}
+
+data class PermissionRationaleItem(
+    val category: PermissionCategory,
+    val title: String,
+    val rationale: String,
+    val phaseNote: String,
+    val isRequiredNow: Boolean,
+    val isGranted: Boolean,
+)
+
+/**
+ * Builds transparent permission rationale items explaining *why* each grant is needed
+ * before prompting the user. Never collects data silently.
+ */
+object PermissionOnboardingBuilder {
+    fun buildRationales(
+        apiLevel: Int,
+        postNotificationsGranted: Boolean,
+        batteryOptimizationIgnored: Boolean,
+    ): List<PermissionRationaleItem> {
+        return buildList {
+            add(
+                PermissionRationaleItem(
+                    category = PermissionCategory.LOCAL_NETWORK,
+                    title = "Local Wi-Fi & Bonjour Discovery",
+                    rationale = "Used solely to discover your paired Mac on the same Wi-Fi network without internet servers.",
+                    phaseNote = "Active in Phase 4",
+                    isRequiredNow = true,
+                    isGranted = true,
+                ),
+            )
+            if (apiLevel >= 33) {
+                add(
+                    PermissionRationaleItem(
+                        category = PermissionCategory.NOTIFICATIONS_RUNTIME,
+                        title = "Companion Status Notification (Android 13+)",
+                        rationale = "Shows a transparent ongoing notification whenever the MacConnect Wi-Fi companion service is active.",
+                        phaseNote = "Active in Phase 4",
+                        isRequiredNow = true,
+                        isGranted = postNotificationsGranted,
+                    ),
+                )
+            }
+            add(
+                PermissionRationaleItem(
+                    category = PermissionCategory.BATTERY_OPTIMIZATION,
+                    title = "Background Reliability (OnePlus OxygenOS)",
+                    rationale = "Prevents OxygenOS power management from terminating the Wi-Fi companion connection while your screen is off.",
+                    phaseNote = "Recommended in Phase 4+",
+                    isRequiredNow = false,
+                    isGranted = batteryOptimizationIgnored,
+                ),
+            )
+            add(
+                PermissionRationaleItem(
+                    category = PermissionCategory.CAMERA_QR_FUTURE,
+                    title = "Camera (QR Pairing Only)",
+                    rationale = "Used strictly to scan the temporary TLS pairing QR code displayed on your Mac.",
+                    phaseNote = "Requested in Phase 5",
+                    isRequiredNow = false,
+                    isGranted = false,
+                ),
+            )
+            add(
+                PermissionRationaleItem(
+                    category = PermissionCategory.NOTIFICATION_LISTENER_FUTURE,
+                    title = "Notification Access",
+                    rationale = "Mirrors permitted phone notifications to your Mac. Android 15+ OTP redaction and per-app exclusions are respected.",
+                    phaseNote = "Requested in Phase 6",
+                    isRequiredNow = false,
+                    isGranted = false,
+                ),
+            )
+            add(
+                PermissionRationaleItem(
+                    category = PermissionCategory.MEDIA_AND_SAF_FUTURE,
+                    title = "Scoped Folder & Photo Access (SAF / MediaStore)",
+                    rationale = "Shares only folders and photos you explicitly authorize with your Mac.",
+                    phaseNote = "Requested in Phase 8",
+                    isRequiredNow = false,
+                    isGranted = false,
+                ),
+            )
+        }
+    }
+}
