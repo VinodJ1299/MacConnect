@@ -1,0 +1,109 @@
+{
+  "$schema": "https://json-schema.org/draft/2020-12/schema",
+  "$id": "https://macconnect.local/schemas/v1/notification.schema.json",
+  "title": "Notification Sync Payloads",
+  "oneOf": [
+    { "$ref": "#/$defs/notificationPosted" },
+    { "$ref": "#/$defs/notificationRemoved" },
+    { "$ref": "#/$defs/notificationDismissRequest" },
+    { "$ref": "#/$defs/notificationActionRequest" },
+    { "$ref": "#/$defs/notificationFilterPolicy" }
+  ],
+  "$defs": {
+    "notificationAction": {
+      "type": "object",
+      "additionalProperties": false,
+      "required": ["actionId", "title", "hasRemoteInput"],
+      "properties": {
+        "actionId": { "type": "string", "minLength": 1, "maxLength": 128 },
+        "title": { "type": "string", "minLength": 1, "maxLength": 64 },
+        "hasRemoteInput": { "type": "boolean" },
+        "remoteInputLabel": { "type": "string", "maxLength": 64 }
+      }
+    },
+    "notificationPosted": {
+      "type": "object",
+      "additionalProperties": false,
+      "required": [
+        "kind",
+        "notificationKey",
+        "packageName",
+        "appName",
+        "postTimeMs",
+        "title",
+        "body",
+        "isSensitiveRedacted",
+        "isOngoing",
+        "isClearable",
+        "actions"
+      ],
+      "properties": {
+        "kind": { "const": "notification_posted" },
+        "notificationKey": { "type": "string", "minLength": 1, "maxLength": 256 },
+        "packageName": { "type": "string", "pattern": "^[A-Za-z0-9_]+(\\.[A-Za-z0-9_]+)+$" },
+        "appName": { "type": "string", "minLength": 1, "maxLength": 128 },
+        "category": { "type": "string", "maxLength": 64 },
+        "postTimeMs": { "type": "integer", "minimum": 1700000000000 },
+        "title": { "type": "string", "maxLength": 512 },
+        "body": { "type": "string", "maxLength": 4096 },
+        "isSensitiveRedacted": { "type": "boolean" },
+        "isOngoing": { "type": "boolean" },
+        "isClearable": { "type": "boolean" },
+        "actions": {
+          "type": "array",
+          "maxItems": 6,
+          "items": { "$ref": "#/$defs/notificationAction" }
+        }
+      }
+    },
+    "notificationRemoved": {
+      "type": "object",
+      "additionalProperties": false,
+      "required": ["kind", "notificationKey", "packageName", "reason"],
+      "properties": {
+        "kind": { "const": "notification_removed" },
+        "notificationKey": { "type": "string", "minLength": 1, "maxLength": 256 },
+        "packageName": { "type": "string", "pattern": "^[A-Za-z0-9_]+(\\.[A-Za-z0-9_]+)+$" },
+        "reason": {
+          "type": "string",
+          "enum": ["user_dismissed", "app_canceled", "mac_dismissed", "other"]
+        }
+      }
+    },
+    "notificationDismissRequest": {
+      "type": "object",
+      "additionalProperties": false,
+      "required": ["kind", "notificationKey"],
+      "properties": {
+        "kind": { "const": "notification_dismiss_request" },
+        "notificationKey": { "type": "string", "minLength": 1, "maxLength": 256 }
+      }
+    },
+    "notificationActionRequest": {
+      "type": "object",
+      "additionalProperties": false,
+      "required": ["kind", "notificationKey", "actionId"],
+      "properties": {
+        "kind": { "const": "notification_action_request" },
+        "notificationKey": { "type": "string", "minLength": 1, "maxLength": 256 },
+        "actionId": { "type": "string", "minLength": 1, "maxLength": 128 },
+        "replyText": { "type": "string", "maxLength": 2048 }
+      }
+    },
+    "notificationFilterPolicy": {
+      "type": "object",
+      "additionalProperties": false,
+      "required": ["kind", "mode", "packages", "maskSensitiveContent"],
+      "properties": {
+        "kind": { "const": "notification_filter_policy" },
+        "mode": { "type": "string", "enum": ["allow_all_except", "allow_only"] },
+        "packages": {
+          "type": "array",
+          "maxItems": 500,
+          "items": { "type": "string", "pattern": "^[A-Za-z0-9_]+(\\.[A-Za-z0-9_]+)+$" }
+        },
+        "maskSensitiveContent": { "type": "boolean" }
+      }
+    }
+  }
+}

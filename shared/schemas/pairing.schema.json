@@ -1,0 +1,62 @@
+{
+  "$schema": "https://json-schema.org/draft/2020-12/schema",
+  "$id": "https://macconnect.local/schemas/v1/pairing.schema.json",
+  "title": "Pairing Messages",
+  "oneOf": [
+    { "$ref": "#/$defs/qrPayload" },
+    { "$ref": "#/$defs/pairingRequest" },
+    { "$ref": "#/$defs/pairingResponse" }
+  ],
+  "$defs": {
+    "qrPayload": {
+      "type": "object",
+      "additionalProperties": false,
+      "required": ["kind", "v", "ip", "port", "macDeviceId", "certFingerprint", "challenge", "expiresAtMs"],
+      "properties": {
+        "kind": { "const": "qr_payload" },
+        "v": { "const": "1.0" },
+        "ip": { "type": "string", "minLength": 3, "maxLength": 64 },
+        "port": { "type": "integer", "minimum": 1024, "maximum": 65535 },
+        "macDeviceId": { "type": "string", "pattern": "^[a-f0-9]{64}$" },
+        "certFingerprint": { "type": "string", "pattern": "^[a-f0-9]{64}$" },
+        "challenge": { "type": "string", "pattern": "^[A-Za-z0-9_-]{16,128}$" },
+        "expiresAtMs": { "type": "integer", "minimum": 1700000000000 }
+      }
+    },
+    "pairingRequest": {
+      "type": "object",
+      "additionalProperties": false,
+      "required": ["kind", "challenge", "devicePubKeyBase64", "clientCertFingerprint", "proofSignatureBase64", "deviceInfo"],
+      "properties": {
+        "kind": { "const": "pairing_request" },
+        "challenge": { "type": "string", "pattern": "^[A-Za-z0-9_-]{16,128}$" },
+        "devicePubKeyBase64": { "type": "string", "minLength": 32, "maxLength": 512 },
+        "clientCertFingerprint": { "type": "string", "pattern": "^[a-f0-9]{64}$" },
+        "proofSignatureBase64": { "type": "string", "minLength": 32, "maxLength": 512 },
+        "deviceInfo": { "$ref": "device-info.schema.json" }
+      }
+    },
+    "pairingResponse": {
+      "type": "object",
+      "additionalProperties": false,
+      "required": ["kind", "approved", "macDeviceId", "macCertFingerprint"],
+      "properties": {
+        "kind": { "const": "pairing_response" },
+        "approved": { "type": "boolean" },
+        "macDeviceId": { "type": "string", "pattern": "^[a-f0-9]{64}$" },
+        "macCertFingerprint": { "type": "string", "pattern": "^[a-f0-9]{64}$" },
+        "accessToken": { "type": "string", "minLength": 32, "maxLength": 256 },
+        "refreshToken": { "type": "string", "minLength": 32, "maxLength": 256 },
+        "accessTokenExpiresAtMs": { "type": "integer", "minimum": 1700000000000 },
+        "refreshTokenExpiresAtMs": { "type": "integer", "minimum": 1700000000000 },
+        "rejectionReason": { "type": "string", "maxLength": 256 }
+      },
+      "if": {
+        "properties": { "approved": { "const": true } }
+      },
+      "then": {
+        "required": ["accessToken", "refreshToken", "accessTokenExpiresAtMs", "refreshTokenExpiresAtMs"]
+      }
+    }
+  }
+}

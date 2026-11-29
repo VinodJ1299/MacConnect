@@ -1,0 +1,152 @@
+{
+  "$schema": "https://json-schema.org/draft/2020-12/schema",
+  "$id": "https://macconnect.local/schemas/v1/file-transfer.schema.json",
+  "title": "File and Photo Transfer Payloads",
+  "oneOf": [
+    { "$ref": "#/$defs/fileRootsResponse" },
+    { "$ref": "#/$defs/fileListResponse" },
+    { "$ref": "#/$defs/fileTransferInit" },
+    { "$ref": "#/$defs/fileTransferProgress" },
+    { "$ref": "#/$defs/fileTransferControl" },
+    { "$ref": "#/$defs/photoListResponse" },
+    { "$ref": "#/$defs/photoBatchDownloadRequest" }
+  ],
+  "$defs": {
+    "safRoot": {
+      "type": "object",
+      "additionalProperties": false,
+      "required": ["rootId", "displayName", "treeUriId"],
+      "properties": {
+        "rootId": { "type": "string", "minLength": 1, "maxLength": 128 },
+        "displayName": { "type": "string", "minLength": 1, "maxLength": 128 },
+        "treeUriId": { "type": "string", "minLength": 1, "maxLength": 512 }
+      }
+    },
+    "fileEntry": {
+      "type": "object",
+      "additionalProperties": false,
+      "required": ["entryId", "name", "isDirectory", "sizeBytes", "mimeType", "modifiedAtMs"],
+      "properties": {
+        "entryId": { "type": "string", "minLength": 1, "maxLength": 512 },
+        "name": { "type": "string", "minLength": 1, "maxLength": 255 },
+        "isDirectory": { "type": "boolean" },
+        "sizeBytes": { "type": "integer", "minimum": 0 },
+        "mimeType": { "type": "string", "minLength": 1, "maxLength": 128 },
+        "modifiedAtMs": { "type": "integer", "minimum": 0 }
+      }
+    },
+    "fileRootsResponse": {
+      "type": "object",
+      "additionalProperties": false,
+      "required": ["kind", "roots"],
+      "properties": {
+        "kind": { "const": "file_roots_response" },
+        "roots": { "type": "array", "items": { "$ref": "#/$defs/safRoot" } }
+      }
+    },
+    "fileListResponse": {
+      "type": "object",
+      "additionalProperties": false,
+      "required": ["kind", "rootId", "entries"],
+      "properties": {
+        "kind": { "const": "file_list_response" },
+        "rootId": { "type": "string", "minLength": 1, "maxLength": 128 },
+        "parentEntryId": { "type": "string", "maxLength": 512 },
+        "entries": { "type": "array", "items": { "$ref": "#/$defs/fileEntry" } }
+      }
+    },
+    "fileTransferInit": {
+      "type": "object",
+      "additionalProperties": false,
+      "required": [
+        "kind",
+        "transferId",
+        "direction",
+        "targetParentEntryId",
+        "fileName",
+        "mimeType",
+        "totalBytes",
+        "sha256Hex",
+        "conflictPolicy"
+      ],
+      "properties": {
+        "kind": { "const": "file_transfer_init" },
+        "transferId": { "type": "string", "format": "uuid" },
+        "direction": { "type": "string", "enum": ["upload", "download"] },
+        "targetParentEntryId": { "type": "string", "minLength": 1, "maxLength": 512 },
+        "fileName": { "type": "string", "minLength": 1, "maxLength": 255, "pattern": "^[^/\\\\\\x00]+$" },
+        "mimeType": { "type": "string", "minLength": 1, "maxLength": 128 },
+        "totalBytes": { "type": "integer", "minimum": 0 },
+        "sha256Hex": { "type": "string", "pattern": "^[a-f0-9]{64}$" },
+        "conflictPolicy": { "type": "string", "enum": ["rename", "skip", "overwrite", "fail"] }
+      }
+    },
+    "fileTransferProgress": {
+      "type": "object",
+      "additionalProperties": false,
+      "required": ["kind", "transferId", "state", "bytesTransferred", "totalBytes"],
+      "properties": {
+        "kind": { "const": "file_transfer_progress" },
+        "transferId": { "type": "string", "format": "uuid" },
+        "state": {
+          "type": "string",
+          "enum": ["queued", "in_progress", "paused", "completed", "canceled", "failed"]
+        },
+        "bytesTransferred": { "type": "integer", "minimum": 0 },
+        "totalBytes": { "type": "integer", "minimum": 0 },
+        "errorCode": { "type": "string", "maxLength": 64 }
+      }
+    },
+    "fileTransferControl": {
+      "type": "object",
+      "additionalProperties": false,
+      "required": ["kind", "transferId", "action"],
+      "properties": {
+        "kind": { "const": "file_transfer_control" },
+        "transferId": { "type": "string", "format": "uuid" },
+        "action": { "type": "string", "enum": ["pause", "resume", "cancel"] }
+      }
+    },
+    "photoItem": {
+      "type": "object",
+      "additionalProperties": false,
+      "required": ["mediaId", "displayName", "mediaType", "mimeType", "sizeBytes", "dateTakenMs", "width", "height"],
+      "properties": {
+        "mediaId": { "type": "string", "minLength": 1, "maxLength": 128 },
+        "displayName": { "type": "string", "minLength": 1, "maxLength": 255 },
+        "mediaType": { "type": "string", "enum": ["image", "video"] },
+        "mimeType": { "type": "string", "minLength": 1, "maxLength": 128 },
+        "sizeBytes": { "type": "integer", "minimum": 0 },
+        "dateTakenMs": { "type": "integer", "minimum": 0 },
+        "width": { "type": "integer", "minimum": 1 },
+        "height": { "type": "integer", "minimum": 1 },
+        "bucketName": { "type": "string", "maxLength": 128 }
+      }
+    },
+    "photoListResponse": {
+      "type": "object",
+      "additionalProperties": false,
+      "required": ["kind", "items", "hasMore"],
+      "properties": {
+        "kind": { "const": "photo_list_response" },
+        "items": { "type": "array", "items": { "$ref": "#/$defs/photoItem" } },
+        "nextCursor": { "type": "string", "maxLength": 256 },
+        "hasMore": { "type": "boolean" }
+      }
+    },
+    "photoBatchDownloadRequest": {
+      "type": "object",
+      "additionalProperties": false,
+      "required": ["kind", "mediaIds"],
+      "properties": {
+        "kind": { "const": "photo_batch_download_request" },
+        "mediaIds": {
+          "type": "array",
+          "minItems": 1,
+          "maxItems": 200,
+          "items": { "type": "string", "minLength": 1, "maxLength": 128 }
+        }
+      }
+    }
+  }
+}

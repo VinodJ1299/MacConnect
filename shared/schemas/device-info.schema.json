@@ -1,0 +1,81 @@
+{
+  "$schema": "https://json-schema.org/draft/2020-12/schema",
+  "$id": "https://macconnect.local/schemas/v1/device-info.schema.json",
+  "title": "Device Information Payload",
+  "type": "object",
+  "additionalProperties": false,
+  "required": [
+    "deviceId",
+    "platform",
+    "deviceName",
+    "manufacturer",
+    "model",
+    "osVersion",
+    "appVersion",
+    "capabilities"
+  ],
+  "properties": {
+    "deviceId": {
+      "type": "string",
+      "pattern": "^[a-f0-9]{64}$"
+    },
+    "platform": {
+      "type": "string",
+      "enum": ["android", "macos"]
+    },
+    "deviceName": {
+      "type": "string",
+      "minLength": 1,
+      "maxLength": 128
+    },
+    "manufacturer": {
+      "type": "string",
+      "minLength": 1,
+      "maxLength": 64
+    },
+    "model": {
+      "type": "string",
+      "minLength": 1,
+      "maxLength": 64
+    },
+    "osVersion": {
+      "type": "string",
+      "minLength": 1,
+      "maxLength": 64
+    },
+    "apiLevel": {
+      "type": "integer",
+      "minimum": 26,
+      "maximum": 99
+    },
+    "appVersion": {
+      "type": "string",
+      "pattern": "^[0-9]+\\.[0-9]+\\.[0-9]+([+-][A-Za-z0-9.-]+)?$"
+    },
+    "capabilities": {
+      "type": "object",
+      "additionalProperties": false,
+      "required": [
+        "wirelessAdb",
+        "notificationSync",
+        "safFiles",
+        "mediaStorePhotos",
+        "callNotifications",
+        "callControlRole",
+        "clipboardPush"
+      ],
+      "properties": {
+        "wirelessAdb": { "type": "boolean" },
+        "notificationSync": { "type": "boolean" },
+        "safFiles": { "type": "boolean" },
+        "mediaStorePhotos": { "type": "boolean" },
+        "callNotifications": { "type": "boolean" },
+        "callControlRole": {
+          "type": "string",
+          "enum": ["none", "dialer", "call_screening"]
+        },
+        "clipboardPush": { "type": "boolean" }
+      }
+    }
+  }
+}

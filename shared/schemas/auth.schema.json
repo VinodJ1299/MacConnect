@@ -1,0 +1,90 @@
+{
+  "$schema": "https://json-schema.org/draft/2020-12/schema",
+  "$id": "https://macconnect.local/schemas/v1/auth.schema.json",
+  "title": "Authentication & Token Lifecycle Payloads",
+  "oneOf": [
+    { "$ref": "#/$defs/authChallenge" },
+    { "$ref": "#/$defs/authVerify" },
+    { "$ref": "#/$defs/authAck" },
+    { "$ref": "#/$defs/authRefreshRequest" },
+    { "$ref": "#/$defs/authRefreshResponse" },
+    { "$ref": "#/$defs/authRevoke" }
+  ],
+  "$defs": {
+    "authChallenge": {
+      "type": "object",
+      "additionalProperties": false,
+      "required": ["kind", "nonce", "serverTimestampMs", "expiresAtMs"],
+      "properties": {
+        "kind": { "const": "auth_challenge" },
+        "nonce": { "type": "string", "pattern": "^[A-Za-z0-9_-]{24,128}$" },
+        "serverTimestampMs": { "type": "integer", "minimum": 1700000000000 },
+        "expiresAtMs": { "type": "integer", "minimum": 1700000000000 }
+      }
+    },
+    "authVerify": {
+      "type": "object",
+      "additionalProperties": false,
+      "required": ["kind", "nonce", "clientTimestampMs", "signatureBase64", "deviceInfo"],
+      "properties": {
+        "kind": { "const": "auth_verify" },
+        "nonce": { "type": "string", "pattern": "^[A-Za-z0-9_-]{24,128}$" },
+        "clientTimestampMs": { "type": "integer", "minimum": 1700000000000 },
+        "signatureBase64": { "type": "string", "minLength": 32, "maxLength": 512 },
+        "deviceInfo": { "$ref": "device-info.schema.json" }
+      }
+    },
+    "authAck": {
+      "type": "object",
+      "additionalProperties": false,
+      "required": ["kind", "authenticated", "sessionId", "grantedScopes"],
+      "properties": {
+        "kind": { "const": "auth_ack" },
+        "authenticated": { "type": "boolean" },
+        "sessionId": { "type": "string", "format": "uuid" },
+        "grantedScopes": {
+          "type": "array",
+          "items": {
+            "type": "string",
+            "enum": ["telemetry", "notifications", "files", "photos", "calls_l1", "calls_l2", "clipboard"]
+          }
+        }
+      }
+    },
+    "authRefreshRequest": {
+      "type": "object",
+      "additionalProperties": false,
+      "required": ["kind", "deviceId", "refreshToken"],
+      "properties": {
+        "kind": { "const": "auth_refresh_request" },
+        "deviceId": { "type": "string", "pattern": "^[a-f0-9]{64}$" },
+        "refreshToken": { "type": "string", "minLength": 32, "maxLength": 256 }
+      }
+    },
+    "authRefreshResponse": {
+      "type": "object",
+      "additionalProperties": false,
+      "required": ["kind", "accessToken", "refreshToken", "accessTokenExpiresAtMs", "refreshTokenExpiresAtMs"],
+      "properties": {
+        "kind": { "const": "auth_refresh_response" },
+        "accessToken": { "type": "string", "minLength": 32, "maxLength": 256 },
+        "refreshToken": { "type": "string", "minLength": 32, "maxLength": 256 },
+        "accessTokenExpiresAtMs": { "type": "integer", "minimum": 1700000000000 },
+        "refreshTokenExpiresAtMs": { "type": "integer", "minimum": 1700000000000 }
+      }
+    },
+    "authRevoke": {
+      "type": "object",
+      "additionalProperties": false,
+      "required": ["kind", "deviceId", "reason"],
+      "properties": {
+        "kind": { "const": "auth_revoke" },
+        "deviceId": { "type": "string", "pattern": "^[a-f0-9]{64}$" },
+        "reason": {
+          "type": "string",
+          "enum": ["user_revoked", "token_reuse_detected", "security_policy"]
+        }
+      }
+    }
+  }
+}

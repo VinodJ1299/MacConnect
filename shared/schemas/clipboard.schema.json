@@ -1,0 +1,41 @@
+{
+  "$schema": "https://json-schema.org/draft/2020-12/schema",
+  "$id": "https://macconnect.local/schemas/v1/clipboard.schema.json",
+  "title": "Clipboard Synchronization Payloads",
+  "oneOf": [
+    { "$ref": "#/$defs/clipboardPush" },
+    { "$ref": "#/$defs/clipboardAck" }
+  ],
+  "$defs": {
+    "clipboardPush": {
+      "type": "object",
+      "additionalProperties": false,
+      "required": ["kind", "contentType", "textUtf8", "contentSha256", "sourcePlatform", "originTrigger"],
+      "properties": {
+        "kind": { "const": "clipboard_push" },
+        "contentType": { "const": "text/plain" },
+        "textUtf8": { "type": "string", "minLength": 1, "maxLength": 65536 },
+        "contentSha256": { "type": "string", "pattern": "^[a-f0-9]{64}$" },
+        "sourcePlatform": { "type": "string", "enum": ["macos", "android"] },
+        "originTrigger": {
+          "type": "string",
+          "enum": ["manual_button", "quick_tile", "pasteboard_observer"]
+        }
+      }
+    },
+    "clipboardAck": {
+      "type": "object",
+      "additionalProperties": false,
+      "required": ["kind", "applied", "contentSha256"],
+      "properties": {
+        "kind": { "const": "clipboard_ack" },
+        "applied": { "type": "boolean" },
+        "contentSha256": { "type": "string", "pattern": "^[a-f0-9]{64}$" },
+        "skippedReason": {
+          "type": "string",
+          "enum": ["disabled", "duplicate", "concealed_excluded", "oversized"]
+        }
+      }
+    }
+  }
+}

@@ -1,0 +1,62 @@
+{
+  "$schema": "https://json-schema.org/draft/2020-12/schema",
+  "$id": "https://macconnect.local/schemas/v1/envelope.schema.json",
+  "title": "MacConnect Protocol Message Envelope",
+  "description": "Versioned envelope wrapping all MacConnect WebSocket messages.",
+  "type": "object",
+  "additionalProperties": false,
+  "required": ["id", "type", "timestamp", "deviceId", "version", "payload"],
+  "properties": {
+    "id": {
+      "type": "string",
+      "format": "uuid",
+      "description": "Unique UUID v4 message identifier used for deduplication and correlation."
+    },
+    "type": {
+      "type": "string",
+      "enum": [
+        "auth.challenge",
+        "auth.verify",
+        "auth.ack",
+        "system.ping",
+        "system.pong",
+        "system.error",
+        "device.info",
+        "telemetry.battery",
+        "notification.posted",
+        "notification.removed",
+        "notification.dismiss_request",
+        "notification.action_request",
+        "notification.filter_policy",
+        "file.transfer_progress",
+        "file.transfer_control",
+        "clipboard.push",
+        "clipboard.ack",
+        "call.event",
+        "call.action_request"
+      ]
+    },
+    "timestamp": {
+      "type": "integer",
+      "minimum": 1700000000000,
+      "description": "UTC Unix epoch timestamp in milliseconds."
+    },
+    "correlationId": {
+      "type": "string",
+      "format": "uuid",
+      "description": "Optional UUID v4 correlating this message with an earlier request."
+    },
+    "deviceId": {
+      "type": "string",
+      "pattern": "^[a-f0-9]{64}$",
+      "description": "SHA-256 hex fingerprint of the sender's long-term ECDSA public key."
+    },
+    "version": {
+      "type": "string",
+      "const": "1.0"
+    },
+    "payload": {
+      "type": "object"
+    }
+  }
+}

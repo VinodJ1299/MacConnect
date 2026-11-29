@@ -1,0 +1,38 @@
+{
+  "$schema": "https://json-schema.org/draft/2020-12/schema",
+  "$id": "https://macconnect.local/schemas/v1/error.schema.json",
+  "title": "Standardized Protocol Error Payload",
+  "type": "object",
+  "additionalProperties": false,
+  "required": ["code", "category", "message", "retryable"],
+  "properties": {
+    "code": {
+      "type": "string",
+      "enum": [
+        "ERR_INVALID_ENVELOPE",
+        "ERR_UNSUPPORTED_VERSION",
+        "ERR_UNAUTHORIZED",
+        "ERR_CHALLENGE_EXPIRED",
+        "ERR_RATE_LIMITED",
+        "ERR_PAIRING_REJECTED",
+        "ERR_PERMISSION_MISSING",
+        "ERR_CAPABILITY_UNSUPPORTED",
+        "ERR_TRANSFER_CONFLICT",
+        "ERR_TRANSFER_CHECKSUM",
+        "ERR_NOT_FOUND",
+        "ERR_INTERNAL"
+      ]
+    },
+    "category": {
+      "type": "string",
+      "enum": ["protocol", "auth", "permission", "capability", "transfer", "system"]
+    },
+    "message": { "type": "string", "minLength": 1, "maxLength": 512 },
+    "retryable": { "type": "boolean" },
+    "retryAfterMs": { "type": "integer", "minimum": 0, "maximum": 3600000 },
+    "details": {
+      "type": "object",
+      "additionalProperties": { "type": "string", "maxLength": 256 }
+    }
+  }
+}

@@ -1,0 +1,35 @@
+{
+  "$schema": "https://json-schema.org/draft/2020-12/schema",
+  "$id": "https://macconnect.local/schemas/v1/battery.schema.json",
+  "title": "Battery and Radio Telemetry Payload",
+  "type": "object",
+  "additionalProperties": false,
+  "required": [
+    "levelPercent",
+    "isCharging",
+    "chargeSource",
+    "batteryHealth",
+    "powerSaveMode",
+    "wifiConnected",
+    "sampledAtMs"
+  ],
+  "properties": {
+    "levelPercent": { "type": "integer", "minimum": 0, "maximum": 100 },
+    "isCharging": { "type": "boolean" },
+    "chargeSource": {
+      "type": "string",
+      "enum": ["none", "ac", "usb", "wireless", "unknown"]
+    },
+    "batteryHealth": {
+      "type": "string",
+      "enum": ["good", "overheat", "dead", "over_voltage", "cold", "unknown"]
+    },
+    "temperatureCelsius": { "type": "number", "minimum": -40, "maximum": 100 },
+    "voltageMv": { "type": "integer", "minimum": 0, "maximum": 20000 },
+    "powerSaveMode": { "type": "boolean" },
+    "wifiConnected": { "type": "boolean" },
+    "wifiRssiDbm": { "type": "integer", "minimum": -127, "maximum": 0 },
+    "wifiLinkSpeedMbps": { "type": "integer", "minimum": 0, "maximum": 20000 },
+    "sampledAtMs": { "type": "integer", "minimum": 1700000000000 }
+  }
+}

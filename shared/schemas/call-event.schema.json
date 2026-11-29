@@ -1,0 +1,46 @@
+{
+  "$schema": "https://json-schema.org/draft/2020-12/schema",
+  "$id": "https://macconnect.local/schemas/v1/call-event.schema.json",
+  "title": "Call Event and Supported Action Payloads",
+  "oneOf": [
+    { "$ref": "#/$defs/callEvent" },
+    { "$ref": "#/$defs/callActionRequest" }
+  ],
+  "$defs": {
+    "callEvent": {
+      "type": "object",
+      "additionalProperties": false,
+      "required": ["kind", "callId", "state", "capabilityLevel", "supportedActions", "audioForwardingSupported"],
+      "properties": {
+        "kind": { "const": "call_event" },
+        "callId": { "type": "string", "minLength": 1, "maxLength": 128 },
+        "state": {
+          "type": "string",
+          "enum": ["ringing", "active", "ended", "missed"]
+        },
+        "callerDisplayName": { "type": "string", "maxLength": 128 },
+        "callerNumberMasked": { "type": "string", "maxLength": 64 },
+        "durationSeconds": { "type": "integer", "minimum": 0 },
+        "capabilityLevel": {
+          "type": "string",
+          "enum": ["level1_notifications", "level2_role_granted"]
+        },
+        "supportedActions": {
+          "type": "array",
+          "items": { "type": "string", "enum": ["answer", "decline", "end"] }
+        },
+        "audioForwardingSupported": { "const": false }
+      }
+    },
+    "callActionRequest": {
+      "type": "object",
+      "additionalProperties": false,
+      "required": ["kind", "callId", "action"],
+      "properties": {
+        "kind": { "const": "call_action_request" },
+        "callId": { "type": "string", "minLength": 1, "maxLength": 128 },
+        "action": { "type": "string", "enum": ["answer", "decline", "end"] }
+      }
+    }
+  }
+}
