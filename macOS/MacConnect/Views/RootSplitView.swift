@@ -62,7 +62,7 @@ public struct RootSplitView: View {
         case .calls:
             CallsShellView(coordinator: coordinator)
         case .clipboard:
-            ClipboardShellView(coordinator: coordinator)
+            ClipboardView(coordinator: coordinator)
         case .device:
             DeviceShellView(coordinator: coordinator)
         case .settings:

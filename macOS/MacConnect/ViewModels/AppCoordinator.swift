@@ -48,17 +48,23 @@ public final class AppCoordinator {
     public var systemNotificationAuthStatus: MacNotificationAuthStatus = .notDetermined
     public var remoteNotificationSyncEnabled: Bool = false
 
+    // Phase 7 — Clipboard Synchronization state
+    public let clipboardStore: ClipboardSyncStore
+    public var remoteClipboardSyncEnabled: Bool = false
+
     public let settings: SettingsStore
     private let discoveryService: DiscoveryServiceProtocol
     private let sessionManager: SessionManagerProtocol
     private let webSocketClient: WebSocketClientProtocol
     private let notificationBridge: MacNotificationBridgeProtocol
+    private let pasteboardBridge: MacPasteboardBridgeProtocol
     private let logger: AppLogger
 
     private var identityManager: MacIdentityManager?
     private var pairingManager: PairingManager?
     private var macServer: MacServer?
     private var qrCountdownTask: Task<Void, Never>?
+    private var pasteboardMonitorTask: Task<Void, Never>?
 
     public init(
         settings: SettingsStore? = nil,
@@ -67,6 +73,8 @@ public final class AppCoordinator {
         webSocketClient: WebSocketClientProtocol? = nil,
         notificationBridge: MacNotificationBridgeProtocol? = nil,
         notificationStore: NotificationStore? = nil,
+        pasteboardBridge: MacPasteboardBridgeProtocol? = nil,
+        clipboardStore: ClipboardSyncStore? = nil,
         logger: AppLogger = .shared
     ) {
         self.settings = settings ?? SettingsStore()
@@ -77,6 +85,9 @@ public final class AppCoordinator {
         let resolvedBridge = notificationBridge ?? SystemMacNotificationBridge(logger: logger)
         self.notificationBridge = resolvedBridge
         self.notificationStore = notificationStore ?? NotificationStore()
+        let resolvedPasteboard = pasteboardBridge ?? SystemMacPasteboardBridge()
+        self.pasteboardBridge = resolvedPasteboard
+        self.clipboardStore = clipboardStore ?? ClipboardSyncStore(pasteboard: resolvedPasteboard, logger: logger)
         self.systemNotificationAuthStatus = resolvedBridge.authorizationStatus
         loadInitialState()
     }
@@ -140,8 +151,11 @@ public final class AppCoordinator {
                             self.lastSyncDate = Date()
                             self.clearQRDisplay()
                             self.syncNotificationFilterPolicy()
+                            self.startPasteboardMonitorLoop()
                         } else if state == .disconnected || state == .revoked || state == .unpaired {
                             self.remoteNotificationSyncEnabled = false
+                            self.remoteClipboardSyncEnabled = false
+                            self.stopPasteboardMonitorLoop()
                         }
                         self.refreshLogs()
                     }
@@ -150,6 +164,12 @@ public final class AppCoordinator {
                     Task { @MainActor [weak self] in
                         guard let self else { return }
                         self.remoteNotificationSyncEnabled = info.capabilities.notificationSync
+                        self.remoteClipboardSyncEnabled = info.capabilities.clipboardPush
+                        self.logger.log(
+                            .info,
+                            category: "Clipboard",
+                            "Updated peer capability clipboardPush=\(info.capabilities.clipboardPush) notificationSync=\(info.capabilities.notificationSync)"
+                        )
                         if let existing = self.pairedDevice {
                             let updated = PairedDeviceRecord(
                                 deviceId: existing.deviceId,
@@ -182,8 +202,13 @@ public final class AppCoordinator {
                         self.connectionState = .revoked
                         self.lastHeartbeatRTTMs = nil
                         self.remoteNotificationSyncEnabled = false
+                        self.remoteClipboardSyncEnabled = false
+                        self.stopPasteboardMonitorLoop()
                         self.notificationStore.clearAll()
                         self.notificationBridge.removeAllDelivered()
+                        self.clipboardStore.isSyncEnabled = false
+                        self.clipboardStore.autoPushFromMac = false
+                        self.clipboardStore.clearHistoryAndReset()
                         self.refreshLogs()
                     }
                 },
@@ -203,6 +228,28 @@ public final class AppCoordinator {
                         guard let self else { return }
                         self.notificationStore.handleRemoved(payload)
                         self.notificationBridge.removeDeliveredNotification(notificationKey: payload.notificationKey)
+                        self.lastSyncDate = Date()
+                        self.refreshLogs()
+                    }
+                },
+                onClipboardPush: { [weak self] payload in
+                    Task { @MainActor [weak self] in
+                        guard let self else { return }
+                        let ack = self.clipboardStore.handleIncomingPush(payload)
+                        let ackSent = self.macServer?.sendProtocolEnvelope(type: .clipboardAck, payload: ack) ?? false
+                        self.logger.log(
+                            .info,
+                            category: "Clipboard",
+                            "Sent clipboard.ack sent=\(ackSent) applied=\(ack.applied) reason=\(ack.skippedReason?.rawValue ?? "none") sha=\(ack.contentSha256.prefix(8))"
+                        )
+                        self.lastSyncDate = Date()
+                        self.refreshLogs()
+                    }
+                },
+                onClipboardAck: { [weak self] ack in
+                    Task { @MainActor [weak self] in
+                        guard let self else { return }
+                        self.clipboardStore.handleIncomingAck(ack)
                         self.lastSyncDate = Date()
                         self.refreshLogs()
                     }
@@ -372,14 +419,19 @@ public final class AppCoordinator {
     public func revokePairedDevice() {
         macServer?.disconnectClient()
         webSocketClient.disconnect()
+        stopPasteboardMonitorLoop()
         do {
             try sessionManager.revokePairedDevice()
             pairedDevice = nil
             connectionState = .revoked
             lastHeartbeatRTTMs = nil
             remoteNotificationSyncEnabled = false
+            remoteClipboardSyncEnabled = false
             notificationStore.clearAll()
             notificationBridge.removeAllDelivered()
+            clipboardStore.isSyncEnabled = false
+            clipboardStore.autoPushFromMac = false
+            clipboardStore.clearHistoryAndReset()
             lastError = nil
         } catch let error as MacConnectError {
             lastError = error
@@ -390,6 +442,59 @@ public final class AppCoordinator {
             connectionState = .error(wrapped)
         }
         refreshLogs()
+    }
+
+    // MARK: - Phase 7 Clipboard Actions
+
+    @discardableResult
+    public func pushCurrentMacClipboard() -> Bool {
+        let sent = clipboardStore.pushCurrentPasteboard(origin: .manualButton) { payload in
+            sendClipboardPush(payload)
+        }
+        refreshLogs()
+        return sent
+    }
+
+    @discardableResult
+    public func pushCustomClipboardText(_ text: String) -> Bool {
+        let sent = clipboardStore.pushText(text, origin: .manualButton) { payload in
+            sendClipboardPush(payload)
+        }
+        refreshLogs()
+        return sent
+    }
+
+    private func sendClipboardPush(_ payload: ClipboardPushPayload) -> Bool {
+        let sent = macServer?.sendProtocolEnvelope(type: .clipboardPush, payload: payload) ?? false
+        if sent {
+            logger.log(
+                .info,
+                category: "Clipboard",
+                "Sent clipboard.push trigger=\(payload.originTrigger.rawValue) chars=\(payload.textUtf8.count) sha=\(payload.contentSha256.prefix(8))"
+            )
+        }
+        return sent
+    }
+
+    private func startPasteboardMonitorLoop() {
+        stopPasteboardMonitorLoop()
+        clipboardStore.baselinePasteboardObserver()
+        pasteboardMonitorTask = Task { [weak self] in
+            while !Task.isCancelled {
+                try? await Task.sleep(for: .milliseconds(800))
+                guard let self, !Task.isCancelled else { break }
+                if self.connectionState.isConnected {
+                    self.clipboardStore.pollPasteboardIfChanged { payload in
+                        self.sendClipboardPush(payload)
+                    }
+                }
+            }
+        }
+    }
+
+    private func stopPasteboardMonitorLoop() {
+        pasteboardMonitorTask?.cancel()
+        pasteboardMonitorTask = nil
     }
 
     // MARK: - Phase 6 Notification Actions & Policy Sync
@@ -530,6 +635,15 @@ public final class AppCoordinator {
                         ? "Live (\(notificationStore.notifications.count) active)"
                         : "Android Access Needed")
                     : "Ready (Phase 6)",
+                isAvailableNow: true
+            ),
+            FeatureIndicator(
+                id: "clipboard",
+                title: "Clipboard Sync",
+                symbolName: "doc.on.clipboard",
+                statusText: clipboardStore.isSyncEnabled
+                    ? (connectionState.isConnected ? "Opt-In Active" : "Opt-In Ready")
+                    : "Disabled (Opt-In)",
                 isAvailableNow: true
             ),
             FeatureIndicator(

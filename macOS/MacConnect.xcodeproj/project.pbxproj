@@ -32,10 +32,15 @@
 		100000010000000000000017 /* MacNotificationBridge.swift in Sources */ = {isa = PBXBuildFile; fileRef = 200000010000000000000019 /* MacNotificationBridge.swift */; };
 		100000010000000000000018 /* NotificationStore.swift in Sources */ = {isa = PBXBuildFile; fileRef = 20000001000000000000001A /* NotificationStore.swift */; };
 		100000010000000000000019 /* NotificationsView.swift in Sources */ = {isa = PBXBuildFile; fileRef = 20000001000000000000001B /* NotificationsView.swift */; };
+		10000001000000000000001A /* ClipboardPayloads.swift in Sources */ = {isa = PBXBuildFile; fileRef = 20000001000000000000001C /* ClipboardPayloads.swift */; };
+		10000001000000000000001B /* MacPasteboardBridge.swift in Sources */ = {isa = PBXBuildFile; fileRef = 20000001000000000000001D /* MacPasteboardBridge.swift */; };
+		10000001000000000000001C /* ClipboardSyncStore.swift in Sources */ = {isa = PBXBuildFile; fileRef = 20000001000000000000001E /* ClipboardSyncStore.swift */; };
+		10000001000000000000001D /* ClipboardView.swift in Sources */ = {isa = PBXBuildFile; fileRef = 20000001000000000000001F /* ClipboardView.swift */; };
 		100000010000000000000021 /* ProtocolEnvelopeTests.swift in Sources */ = {isa = PBXBuildFile; fileRef = 200000010000000000000021 /* ProtocolEnvelopeTests.swift */; };
 		100000010000000000000022 /* SessionAndCoordinatorTests.swift in Sources */ = {isa = PBXBuildFile; fileRef = 200000010000000000000022 /* SessionAndCoordinatorTests.swift */; };
 		100000010000000000000023 /* PairingAndServerTests.swift in Sources */ = {isa = PBXBuildFile; fileRef = 200000010000000000000023 /* PairingAndServerTests.swift */; };
 		100000010000000000000024 /* NotificationSyncTests.swift in Sources */ = {isa = PBXBuildFile; fileRef = 200000010000000000000024 /* NotificationSyncTests.swift */; };
+		100000010000000000000025 /* ClipboardSyncTests.swift in Sources */ = {isa = PBXBuildFile; fileRef = 200000010000000000000025 /* ClipboardSyncTests.swift */; };
 /* End PBXBuildFile section */
 
 /* Begin PBXContainerItemProxy section */
@@ -76,10 +81,15 @@
 		200000010000000000000019 /* MacNotificationBridge.swift */ = {isa = PBXFileReference; lastKnownFileType = sourcecode.swift; path = MacNotificationBridge.swift; sourceTree = "<group>"; };
 		20000001000000000000001A /* NotificationStore.swift */ = {isa = PBXFileReference; lastKnownFileType = sourcecode.swift; path = NotificationStore.swift; sourceTree = "<group>"; };
 		20000001000000000000001B /* NotificationsView.swift */ = {isa = PBXFileReference; lastKnownFileType = sourcecode.swift; path = NotificationsView.swift; sourceTree = "<group>"; };
+		20000001000000000000001C /* ClipboardPayloads.swift */ = {isa = PBXFileReference; lastKnownFileType = sourcecode.swift; path = ClipboardPayloads.swift; sourceTree = "<group>"; };
+		20000001000000000000001D /* MacPasteboardBridge.swift */ = {isa = PBXFileReference; lastKnownFileType = sourcecode.swift; path = MacPasteboardBridge.swift; sourceTree = "<group>"; };
+		20000001000000000000001E /* ClipboardSyncStore.swift */ = {isa = PBXFileReference; lastKnownFileType = sourcecode.swift; path = ClipboardSyncStore.swift; sourceTree = "<group>"; };
+		20000001000000000000001F /* ClipboardView.swift */ = {isa = PBXFileReference; lastKnownFileType = sourcecode.swift; path = ClipboardView.swift; sourceTree = "<group>"; };
 		200000010000000000000021 /* ProtocolEnvelopeTests.swift */ = {isa = PBXFileReference; lastKnownFileType = sourcecode.swift; path = ProtocolEnvelopeTests.swift; sourceTree = "<group>"; };
 		200000010000000000000022 /* SessionAndCoordinatorTests.swift */ = {isa = PBXFileReference; lastKnownFileType = sourcecode.swift; path = SessionAndCoordinatorTests.swift; sourceTree = "<group>"; };
 		200000010000000000000023 /* PairingAndServerTests.swift */ = {isa = PBXFileReference; lastKnownFileType = sourcecode.swift; path = PairingAndServerTests.swift; sourceTree = "<group>"; };
 		200000010000000000000024 /* NotificationSyncTests.swift */ = {isa = PBXFileReference; lastKnownFileType = sourcecode.swift; path = NotificationSyncTests.swift; sourceTree = "<group>"; };
+		200000010000000000000025 /* ClipboardSyncTests.swift */ = {isa = PBXFileReference; lastKnownFileType = sourcecode.swift; path = ClipboardSyncTests.swift; sourceTree = "<group>"; };
 		2000000100000000000000F1 /* MacConnect.app */ = {isa = PBXFileReference; explicitFileType = wrapper.application; includeInIndex = 0; path = MacConnect.app; sourceTree = BUILT_PRODUCTS_DIR; };
 		2000000100000000000000F2 /* MacConnectTests.xctest */ = {isa = PBXFileReference; explicitFileType = wrapper.cfbundle; includeInIndex = 0; path = MacConnectTests.xctest; sourceTree = BUILT_PRODUCTS_DIR; };
 /* End PBXFileReference section */
@@ -121,6 +131,7 @@
 				600000010000000000000007 /* Security */,
 				600000010000000000000008 /* Networking */,
 				60000001000000000000000D /* Notifications */,
+				60000001000000000000000E /* Clipboard */,
 				600000010000000000000009 /* Device */,
 				60000001000000000000000A /* Resources */,
 			);
@@ -144,6 +155,7 @@
 				200000010000000000000005 /* DashboardView.swift */,
 				200000010000000000000006 /* SectionShellViews.swift */,
 				20000001000000000000001B /* NotificationsView.swift */,
+				20000001000000000000001F /* ClipboardView.swift */,
 			);
 			path = Views;
 			sourceTree = "<group>";
@@ -200,6 +212,16 @@
 			path = Notifications;
 			sourceTree = "<group>";
 		};
+		60000001000000000000000E /* Clipboard */ = {
+			isa = PBXGroup;
+			children = (
+				20000001000000000000001C /* ClipboardPayloads.swift */,
+				20000001000000000000001D /* MacPasteboardBridge.swift */,
+				20000001000000000000001E /* ClipboardSyncStore.swift */,
+			);
+			path = Clipboard;
+			sourceTree = "<group>";
+		};
 		600000010000000000000009 /* Device */ = {
 			isa = PBXGroup;
 			children = (
@@ -224,6 +246,7 @@
 				200000010000000000000022 /* SessionAndCoordinatorTests.swift */,
 				200000010000000000000023 /* PairingAndServerTests.swift */,
 				200000010000000000000024 /* NotificationSyncTests.swift */,
+				200000010000000000000025 /* ClipboardSyncTests.swift */,
 			);
 			path = MacConnectTests;
 			sourceTree = "<group>";
@@ -332,6 +355,10 @@
 				100000010000000000000017 /* MacNotificationBridge.swift in Sources */,
 				100000010000000000000018 /* NotificationStore.swift in Sources */,
 				100000010000000000000019 /* NotificationsView.swift in Sources */,
+				10000001000000000000001A /* ClipboardPayloads.swift in Sources */,
+				10000001000000000000001B /* MacPasteboardBridge.swift in Sources */,
+				10000001000000000000001C /* ClipboardSyncStore.swift in Sources */,
+				10000001000000000000001D /* ClipboardView.swift in Sources */,
 			);
 			runOnlyForDeploymentPostprocessing = 0;
 		};
@@ -343,6 +370,7 @@
 				100000010000000000000022 /* SessionAndCoordinatorTests.swift in Sources */,
 				100000010000000000000023 /* PairingAndServerTests.swift in Sources */,
 				100000010000000000000024 /* NotificationSyncTests.swift in Sources */,
+				100000010000000000000025 /* ClipboardSyncTests.swift in Sources */,
 			);
 			runOnlyForDeploymentPostprocessing = 0;
 		};

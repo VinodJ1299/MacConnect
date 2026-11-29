@@ -1,6 +1,8 @@
 package com.macconnect.companion.networking
 
 import android.util.Base64
+import com.macconnect.companion.clipboard.ClipboardSyncBridge
+import com.macconnect.companion.clipboard.ClipboardSyncController
 import com.macconnect.companion.device.DeviceProfileSnapshot
 import com.macconnect.companion.notifications.NotificationSyncBridge
 import com.macconnect.companion.pairing.PairedMacTrust
@@ -43,7 +45,7 @@ class MacConnectWebSocketClient(
     private val pairingClient: PairingClient,
     private val onStateChanged: (SessionConnectionState) -> Unit,
     private val onTrustUpdated: (PairedMacTrust) -> Unit,
-) : NotificationSyncBridge.TransportDelegate {
+) : NotificationSyncBridge.TransportDelegate, ClipboardSyncController.TransportDelegate {
     private val scheduler: ScheduledExecutorService = Executors.newSingleThreadScheduledExecutor()
     private val shouldStayConnected = AtomicBoolean(false)
     private val sessionAuthenticated = AtomicBoolean(false)
@@ -56,10 +58,37 @@ class MacConnectWebSocketClient(
 
     override fun sendAuthenticatedJson(envelopeJson: JSONObject): Boolean {
         val socket = activeSocket
-        if (!sessionAuthenticated.get() || socket == null) {
+        val isAuthed = sessionAuthenticated.get()
+        if (!isAuthed || socket == null) {
+            AppLogger.log(
+                LogLevel.WARN,
+                "WebSocket",
+                "Blocked outbound type=${envelopeJson.optString("type")} auth=$isAuthed socketPresent=${socket != null}",
+            )
             return false
         }
         return socket.send(envelopeJson.toString())
+    }
+
+    fun sendDeviceInfoUpdate(profile: DeviceProfileSnapshot): Boolean {
+        val deviceId = runCatching { keystore.getOrCreateDeviceIdHex() }.getOrNull() ?: return false
+        val infoEnvelope = JSONObject().apply {
+            put("id", UUID.randomUUID().toString())
+            put("type", MessageType.DEVICE_INFO.wireValue)
+            put("timestamp", System.currentTimeMillis())
+            put("deviceId", deviceId)
+            put("version", ProtocolEnvelope.SUPPORTED_VERSION)
+            put("payload", buildDeviceInfoJson(deviceId, profile))
+        }
+        val sent = sendAuthenticatedJson(infoEnvelope)
+        if (sent) {
+            AppLogger.log(
+                LogLevel.INFO,
+                "Clipboard",
+                "Sent device.info capability update clipboardPush=${ClipboardSyncBridge.getOrNull()?.getPolicy()?.syncEnabled == true}",
+            )
+        }
+        return sent
     }
 
     @Volatile
@@ -102,6 +131,7 @@ class MacConnectWebSocketClient(
         shouldStayConnected.set(false)
         sessionAuthenticated.set(false)
         NotificationSyncBridge.unregisterTransport(this)
+        ClipboardSyncBridge.getOrNull()?.unregisterTransport(this)
         cancelTimers()
         activeSocket?.close(1000, "User disconnected")
         activeSocket = null
@@ -156,6 +186,7 @@ class MacConnectWebSocketClient(
                 override fun onClosed(webSocket: WebSocket, code: Int, reason: String) {
                     sessionAuthenticated.set(false)
                     NotificationSyncBridge.unregisterTransport(this@MacConnectWebSocketClient)
+                    ClipboardSyncBridge.getOrNull()?.unregisterTransport(this@MacConnectWebSocketClient)
                     cancelTimers()
                     if (shouldStayConnected.get()) {
                         scheduleReconnect()
@@ -167,6 +198,7 @@ class MacConnectWebSocketClient(
                 override fun onFailure(webSocket: WebSocket, t: Throwable, response: Response?) {
                     sessionAuthenticated.set(false)
                     NotificationSyncBridge.unregisterTransport(this@MacConnectWebSocketClient)
+                    ClipboardSyncBridge.getOrNull()?.unregisterTransport(this@MacConnectWebSocketClient)
                     cancelTimers()
                     val code = response?.code
                     AppLogger.log(LogLevel.WARN, "WebSocket", "WebSocket failure code=$code: ${t.message}")
@@ -214,31 +246,7 @@ class MacConnectWebSocketClient(
                     put("nonce", nonce)
                     put("clientTimestampMs", clientTs)
                     put("signatureBase64", sigB64)
-                    put(
-                        "deviceInfo",
-                        JSONObject().apply {
-                            put("deviceId", deviceId)
-                            put("platform", "android")
-                            put("deviceName", profile.marketName)
-                            put("manufacturer", profile.manufacturer)
-                            put("model", profile.model)
-                            put("osVersion", profile.androidRelease)
-                            put("apiLevel", profile.apiLevel)
-                            put("appVersion", "1.0.0")
-                            put(
-                                "capabilities",
-                                JSONObject().apply {
-                                    put("wirelessAdb", true)
-                                    put("notificationSync", NotificationSyncBridge.listenerConnected && NotificationSyncBridge.getPolicy().syncEnabled)
-                                    put("safFiles", false)
-                                    put("mediaStorePhotos", false)
-                                    put("callNotifications", false)
-                                    put("callControlRole", "none")
-                                    put("clipboardPush", false)
-                                },
-                            )
-                        },
-                    )
+                    put("deviceInfo", buildDeviceInfoJson(deviceId, profile))
                 }
 
                 val verifyEnvelope = JSONObject().apply {
@@ -259,7 +267,13 @@ class MacConnectWebSocketClient(
                     missedPongs.set(0)
                     sessionAuthenticated.set(true)
                     NotificationSyncBridge.registerTransport(deviceId, this)
-                    AppLogger.log(LogLevel.INFO, "WebSocket", "Authenticated session established")
+                    ClipboardSyncBridge.getOrNull()?.registerTransport(deviceId, this)
+                    val scopes = payload.optJSONArray("grantedScopes")?.toString() ?: "[]"
+                    AppLogger.log(
+                        LogLevel.INFO,
+                        "WebSocket",
+                        "Authenticated session established scopes=$scopes clipboardCap=${ClipboardSyncBridge.getOrNull()?.getPolicy()?.syncEnabled == true}",
+                    )
                     onStateChanged(SessionConnectionState.Connected(rttMs = null, lastSyncMs = System.currentTimeMillis()))
                     startHeartbeatLoop(webSocket, deviceId)
                     NotificationSyncBridge.notifyAuthenticatedSessionReady()
@@ -280,8 +294,46 @@ class MacConnectWebSocketClient(
                     NotificationSyncBridge.handleIncomingCommand(type, payload)
                 }
             }
+
+            MessageType.CLIPBOARD_PUSH.wireValue,
+            MessageType.CLIPBOARD_ACK.wireValue -> {
+                if (!sessionAuthenticated.get()) {
+                    AppLogger.log(LogLevel.WARN, "Clipboard", "Rejected pre-auth message type=$type reason=not_authenticated")
+                } else {
+                    val bridge = ClipboardSyncBridge.getOrNull()
+                    if (bridge == null) {
+                        AppLogger.log(LogLevel.WARN, "Clipboard", "Dropped message type=$type reason=bridge_uninitialized")
+                    } else {
+                        bridge.handleIncomingMessage(type, payload)
+                    }
+                }
+            }
         }
     }
+
+    private fun buildDeviceInfoJson(deviceId: String, profile: DeviceProfileSnapshot): JSONObject =
+        JSONObject().apply {
+            put("deviceId", deviceId)
+            put("platform", "android")
+            put("deviceName", profile.marketName)
+            put("manufacturer", profile.manufacturer)
+            put("model", profile.model)
+            put("osVersion", profile.androidRelease)
+            put("apiLevel", profile.apiLevel)
+            put("appVersion", "1.0.0")
+            put(
+                "capabilities",
+                JSONObject().apply {
+                    put("wirelessAdb", true)
+                    put("notificationSync", NotificationSyncBridge.listenerConnected && NotificationSyncBridge.getPolicy().syncEnabled)
+                    put("safFiles", false)
+                    put("mediaStorePhotos", false)
+                    put("callNotifications", false)
+                    put("callControlRole", "none")
+                    put("clipboardPush", ClipboardSyncBridge.getOrNull()?.getPolicy()?.syncEnabled == true)
+                },
+            )
+        }
 
     private fun startHeartbeatLoop(webSocket: WebSocket, deviceId: String) {
         heartbeatTask?.cancel(false)

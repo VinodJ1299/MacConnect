@@ -12,7 +12,11 @@ import androidx.activity.compose.setContent
 import androidx.activity.enableEdgeToEdge
 import androidx.activity.result.contract.ActivityResultContracts
 import androidx.compose.runtime.DisposableEffect
+import androidx.compose.runtime.LaunchedEffect
+import androidx.compose.runtime.getValue
+import androidx.compose.runtime.mutableStateOf
 import androidx.compose.runtime.remember
+import androidx.compose.runtime.setValue
 import androidx.lifecycle.Lifecycle
 import androidx.lifecycle.LifecycleEventObserver
 import androidx.lifecycle.compose.LocalLifecycleOwner
@@ -21,12 +25,38 @@ import com.macconnect.companion.ui.MacConnectTheme
 import com.macconnect.companion.ui.MainNavigationShell
 
 class MainActivity : ComponentActivity() {
+    private var pendingSharedText by mutableStateOf<String?>(null)
+
     override fun onCreate(savedInstanceState: Bundle?) {
         super.onCreate(savedInstanceState)
         enableEdgeToEdge()
+        captureSharedText(intent)
 
         setContent {
             val appState = remember { MacConnectAppState(applicationContext) }
+            val currentSharedText = pendingSharedText
+            LaunchedEffect(currentSharedText, appState.connectionState, appState.clipboardPolicy.syncEnabled) {
+                if (currentSharedText != null) {
+                    when {
+                        !appState.clipboardPolicy.syncEnabled -> {
+                            appState.reportShareFeedback("Enable Clipboard Sharing under Status before sharing text to Mac")
+                            pendingSharedText = null
+                        }
+                        appState.connectionState is com.macconnect.companion.networking.SessionConnectionState.Connected -> {
+                            appState.handleSharedTextFromIntent(currentSharedText)
+                            pendingSharedText = null
+                        }
+                        appState.pairedTrust != null &&
+                            appState.connectionState is com.macconnect.companion.networking.SessionConnectionState.Disconnected -> {
+                            appState.connectToPairedMac()
+                        }
+                        appState.pairedTrust == null -> {
+                            appState.reportShareFeedback("Pair with your Mac before sharing text")
+                            pendingSharedText = null
+                        }
+                    }
+                }
+            }
             val lifecycleOwner = LocalLifecycleOwner.current
             DisposableEffect(lifecycleOwner) {
                 val observer = LifecycleEventObserver { _, event ->
@@ -71,6 +101,20 @@ class MainActivity : ComponentActivity() {
                         startActivity(intent)
                     },
                 )
+            }
+        }
+    }
+
+    override fun onNewIntent(intent: Intent) {
+        super.onNewIntent(intent)
+        captureSharedText(intent)
+    }
+
+    private fun captureSharedText(intent: Intent?) {
+        if (intent?.action == Intent.ACTION_SEND && intent.type == "text/plain") {
+            val shared = intent.getStringExtra(Intent.EXTRA_TEXT)
+            if (!shared.isNullOrEmpty()) {
+                pendingSharedText = shared
             }
         }
     }

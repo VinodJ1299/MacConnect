@@ -11,6 +11,10 @@ import androidx.compose.runtime.mutableStateOf
 import androidx.compose.runtime.setValue
 import androidx.core.app.NotificationManagerCompat
 import androidx.core.content.ContextCompat
+import com.macconnect.companion.clipboard.ClipboardOriginTrigger
+import com.macconnect.companion.clipboard.ClipboardPolicyState
+import com.macconnect.companion.clipboard.ClipboardSyncBridge
+import com.macconnect.companion.clipboard.ClipboardSyncSummary
 import com.macconnect.companion.device.DeviceCapabilityDetector
 import com.macconnect.companion.device.MacConnectForegroundService
 import com.macconnect.companion.networking.DiscoveredMacEndpoint
@@ -54,6 +58,8 @@ class MacConnectAppState(
     private val ioExecutor = Executors.newSingleThreadExecutor()
     private val pairingClient = PairingClient(keystore)
     private val notificationFilterStore = NotificationFilterStore(appContext)
+    private val clipboardController = ClipboardSyncBridge.initialize(appContext)
+    private val clipboardPrefs = appContext.getSharedPreferences("macconnect_clipboard_prefs", Context.MODE_PRIVATE)
 
     var selectedDestination by mutableStateOf(CompanionDestination.STATUS)
     var deviceProfile by mutableStateOf(DeviceCapabilityDetector.snapshot(appContext))
@@ -75,6 +81,12 @@ class MacConnectAppState(
     var notificationPolicy by mutableStateOf(notificationFilterStore.loadPolicy())
         private set
     var forwardedNotificationCount by mutableStateOf(0)
+        private set
+    var clipboardPolicy by mutableStateOf(ClipboardPolicyState())
+        private set
+    var clipboardSummary by mutableStateOf<ClipboardSyncSummary?>(null)
+        private set
+    var clipboardFeedbackMessage by mutableStateOf<String?>(null)
         private set
     var rationales by mutableStateOf<List<PermissionRationaleItem>>(emptyList())
         private set
@@ -127,6 +139,19 @@ class MacConnectAppState(
                 forwardedNotificationCount = count
             }
         }
+        val savedClipboardPolicy = ClipboardPolicyState(
+            syncEnabled = clipboardPrefs.getBoolean("sync_enabled", false),
+            acceptFromMac = clipboardPrefs.getBoolean("accept_from_mac", true),
+            maskPreviews = clipboardPrefs.getBoolean("mask_previews", true),
+        )
+        clipboardPolicy = savedClipboardPolicy
+        clipboardController.updatePolicy(savedClipboardPolicy)
+        clipboardController.onStateUpdated = {
+            mainHandler.post {
+                clipboardSummary = clipboardController.getLastSummary()
+                recentLogs = AppLogger.recentEntries()
+            }
+        }
         pairedTrust = pairingClient.loadTrust()
         connectionState = if (pairedTrust == null) {
             SessionConnectionState.Unpaired
@@ -176,6 +201,66 @@ class MacConnectAppState(
         notificationFilterStore.savePolicy(updated)
         notificationPolicy = updated
         NotificationSyncBridge.updatePolicy(updated)
+        recentLogs = AppLogger.recentEntries()
+    }
+
+    fun setClipboardSyncEnabled(enabled: Boolean) {
+        val updated = clipboardPolicy.copy(syncEnabled = enabled)
+        persistAndApplyClipboardPolicy(updated)
+        if (connectionState is SessionConnectionState.Connected) {
+            wsClient.sendDeviceInfoUpdate(deviceProfile)
+        }
+        clipboardFeedbackMessage = if (enabled) {
+            "Clipboard sharing enabled (manual foreground push / Mac receive)"
+        } else {
+            "Clipboard sharing disabled and history cleared"
+        }
+    }
+
+    fun reportShareFeedback(message: String) {
+        clipboardFeedbackMessage = message
+        recentLogs = AppLogger.recentEntries()
+    }
+
+    fun setAcceptClipboardFromMac(accept: Boolean) {
+        val updated = clipboardPolicy.copy(acceptFromMac = accept)
+        persistAndApplyClipboardPolicy(updated)
+    }
+
+    fun setMaskClipboardPreviews(mask: Boolean) {
+        val updated = clipboardPolicy.copy(maskPreviews = mask)
+        persistAndApplyClipboardPolicy(updated)
+    }
+
+    fun pushForegroundClipboardNow() {
+        val outcome = clipboardController.pushForegroundClipboard(ClipboardOriginTrigger.MANUAL_BUTTON)
+        clipboardFeedbackMessage = outcome.message
+        clipboardSummary = clipboardController.getLastSummary()
+        recentLogs = AppLogger.recentEntries()
+    }
+
+    fun handleSharedTextFromIntent(text: String) {
+        val outcome = clipboardController.pushExplicitText(text, originTrigger = ClipboardOriginTrigger.MANUAL_BUTTON)
+        clipboardFeedbackMessage = outcome.message
+        clipboardSummary = clipboardController.getLastSummary()
+        recentLogs = AppLogger.recentEntries()
+    }
+
+    fun clearClipboardHistory() {
+        clipboardController.clearHistoryAndReset()
+        clipboardSummary = null
+        clipboardFeedbackMessage = "Cleared clipboard sync status"
+    }
+
+    private fun persistAndApplyClipboardPolicy(updated: ClipboardPolicyState) {
+        clipboardPolicy = updated
+        clipboardPrefs.edit()
+            .putBoolean("sync_enabled", updated.syncEnabled)
+            .putBoolean("accept_from_mac", updated.acceptFromMac)
+            .putBoolean("mask_previews", updated.maskPreviews)
+            .apply()
+        clipboardController.updatePolicy(updated)
+        clipboardSummary = clipboardController.getLastSummary()
         recentLogs = AppLogger.recentEntries()
     }
 
@@ -244,6 +329,8 @@ class MacConnectAppState(
             mainHandler.post {
                 pairedTrust = null
                 connectionState = SessionConnectionState.Revoked
+                setClipboardSyncEnabled(false)
+                clipboardController.clearHistoryAndReset()
                 recentLogs = AppLogger.recentEntries()
             }
         }

@@ -234,6 +234,89 @@ private fun StatusTab(
 
         item {
             Card(modifier = Modifier.fillMaxWidth()) {
+                Column(modifier = Modifier.padding(16.dp), verticalArrangement = Arrangement.spacedBy(8.dp)) {
+                    Text("Clipboard Synchronization (Phase 7)", style = MaterialTheme.typography.titleMedium)
+                    Text(
+                        text = if (state.clipboardPolicy.syncEnabled) {
+                            "Opt-In Enabled • Foreground user push & Mac receive (no background clipboard scraping)"
+                        } else {
+                            "Disabled • Enable opt-in sharing to send or receive clipboard text"
+                        },
+                        style = MaterialTheme.typography.bodySmall,
+                        color = MaterialTheme.colorScheme.onSurfaceVariant,
+                    )
+                    Row(
+                        modifier = Modifier.fillMaxWidth(),
+                        horizontalArrangement = Arrangement.SpaceBetween,
+                    ) {
+                        Text("Enable Clipboard Sharing", modifier = Modifier.weight(1f))
+                        Switch(
+                            checked = state.clipboardPolicy.syncEnabled,
+                            onCheckedChange = state::setClipboardSyncEnabled,
+                        )
+                    }
+                    if (state.clipboardPolicy.syncEnabled) {
+                        Row(
+                            modifier = Modifier.fillMaxWidth(),
+                            horizontalArrangement = Arrangement.SpaceBetween,
+                        ) {
+                            Text("Accept Clipboard from Mac", modifier = Modifier.weight(1f))
+                            Switch(
+                                checked = state.clipboardPolicy.acceptFromMac,
+                                onCheckedChange = state::setAcceptClipboardFromMac,
+                            )
+                        }
+                        Row(
+                            modifier = Modifier.fillMaxWidth(),
+                            horizontalArrangement = Arrangement.SpaceBetween,
+                        ) {
+                            Text("Mask Clipboard Previews", modifier = Modifier.weight(1f))
+                            Switch(
+                                checked = state.clipboardPolicy.maskPreviews,
+                                onCheckedChange = state::setMaskClipboardPreviews,
+                            )
+                        }
+                        Row(horizontalArrangement = Arrangement.spacedBy(8.dp)) {
+                            Button(
+                                onClick = state::pushForegroundClipboardNow,
+                                enabled = state.connectionState is SessionConnectionState.Connected,
+                            ) {
+                                Text("Send Phone Clipboard")
+                            }
+                            if (state.clipboardSummary != null) {
+                                OutlinedButton(onClick = state::clearClipboardHistory) {
+                                    Text("Clear")
+                                }
+                            }
+                        }
+                    }
+                    state.clipboardSummary?.let { summary ->
+                        Text(
+                            "${summary.lastDirection}: ${summary.statusText}",
+                            style = MaterialTheme.typography.bodySmall,
+                        )
+                        if (summary.previewMasked.isNotEmpty()) {
+                            Text(
+                                summary.previewMasked,
+                                style = MaterialTheme.typography.bodySmall,
+                                fontFamily = FontFamily.Monospace,
+                                color = MaterialTheme.colorScheme.onSurfaceVariant,
+                            )
+                        }
+                    }
+                    state.clipboardFeedbackMessage?.let { msg ->
+                        Text(
+                            msg,
+                            style = MaterialTheme.typography.bodySmall,
+                            color = MaterialTheme.colorScheme.primary,
+                        )
+                    }
+                }
+            }
+        }
+
+        item {
+            Card(modifier = Modifier.fillMaxWidth()) {
                 Column(modifier = Modifier.padding(16.dp)) {
                     Text("connectedDevice Foreground Service", style = MaterialTheme.typography.titleMedium)
                     Spacer(modifier = Modifier.height(6.dp))

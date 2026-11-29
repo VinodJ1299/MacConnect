@@ -21,6 +21,8 @@ public final class MacServer: @unchecked Sendable {
         public let onPeerRevoked: @Sendable () -> Void
         public let onNotificationPosted: @Sendable (NotificationPostedPayload) -> Void
         public let onNotificationRemoved: @Sendable (NotificationRemovedPayload) -> Void
+        public let onClipboardPush: @Sendable (ClipboardPushPayload) -> Void
+        public let onClipboardAck: @Sendable (ClipboardAckPayload) -> Void
 
         public init(
             onListenerReady: @escaping @Sendable (UInt16) -> Void,
@@ -30,7 +32,9 @@ public final class MacServer: @unchecked Sendable {
             onHeartbeatRTT: @escaping @Sendable (Int) -> Void,
             onPeerRevoked: @escaping @Sendable () -> Void,
             onNotificationPosted: @escaping @Sendable (NotificationPostedPayload) -> Void = { _ in },
-            onNotificationRemoved: @escaping @Sendable (NotificationRemovedPayload) -> Void = { _ in }
+            onNotificationRemoved: @escaping @Sendable (NotificationRemovedPayload) -> Void = { _ in },
+            onClipboardPush: @escaping @Sendable (ClipboardPushPayload) -> Void = { _ in },
+            onClipboardAck: @escaping @Sendable (ClipboardAckPayload) -> Void = { _ in }
         ) {
             self.onListenerReady = onListenerReady
             self.onListenerFailed = onListenerFailed
@@ -40,6 +44,8 @@ public final class MacServer: @unchecked Sendable {
             self.onPeerRevoked = onPeerRevoked
             self.onNotificationPosted = onNotificationPosted
             self.onNotificationRemoved = onNotificationRemoved
+            self.onClipboardPush = onClipboardPush
+            self.onClipboardAck = onClipboardAck
         }
     }
 
@@ -471,6 +477,7 @@ public final class MacServer: @unchecked Sendable {
         guard let header = try? JSONDecoder().decode(EnvelopeHeader.self, from: data),
               header.version == "1.0",
               header.deviceId.lowercased() == expectedDeviceId else {
+            logger.log(.warning, category: "WebSocket", "Rejected WS envelope code=4002 bytes=\(data.count)")
             sendClose(on: connection, code: 4002, reason: "Invalid envelope or version")
             return false
         }
@@ -478,6 +485,7 @@ public final class MacServer: @unchecked Sendable {
         let nowMs = Int64(Date().timeIntervalSince1970 * 1000)
         guard abs(nowMs - header.timestamp) <= 300_000,
               sessionManager.recordSeenEnvelopeID(header.id, now: Date()) else {
+            logger.log(.warning, category: "WebSocket", "Rejected WS replay/clock-skew type=\(header.type.rawValue)")
             sendClose(on: connection, code: 4001, reason: "Replay or clock skew violation")
             return false
         }
@@ -488,6 +496,7 @@ public final class MacServer: @unchecked Sendable {
                   let verifyEnv = try? JSONDecoder().decode(ProtocolEnvelope<AuthVerifyPayload>.self, from: data),
                   verifyEnv.payload.nonce == expectedNonce,
                   verifySignature(verifyEnv.payload, deviceId: expectedDeviceId) else {
+                logger.log(.warning, category: "WebSocket", "Rejected pre-auth WS frame type=\(header.type.rawValue) code=4001")
                 sendClose(on: connection, code: 4001, reason: "Authentication failed")
                 return false
             }
@@ -502,7 +511,7 @@ public final class MacServer: @unchecked Sendable {
             let ack = AuthAckPayload(
                 authenticated: true,
                 sessionId: UUID(),
-                grantedScopes: ["telemetry", "notifications"]
+                grantedScopes: ["telemetry", "notifications", "clipboard"]
             )
             let ackEnv = ProtocolEnvelope(
                 type: .authAck,
@@ -566,10 +575,38 @@ public final class MacServer: @unchecked Sendable {
                 )
                 callbacks.onNotificationRemoved(remEnv.payload)
             }
+        case .clipboardPush:
+            if let clipEnv = try? JSONDecoder().decode(ProtocolEnvelope<ClipboardPushPayload>.self, from: data) {
+                logger.log(
+                    .info,
+                    category: "Clipboard",
+                    "Received clipboard.push src=\(clipEnv.payload.sourcePlatform.rawValue) trigger=\(clipEnv.payload.originTrigger.rawValue) chars=\(clipEnv.payload.textUtf8.count) sha=\(clipEnv.payload.contentSha256.prefix(8))"
+                )
+                callbacks.onClipboardPush(clipEnv.payload)
+            } else {
+                logger.log(.warning, category: "Clipboard", "Failed to decode clipboard.push payload bytes=\(data.count)")
+            }
+        case .clipboardAck:
+            if let ackEnv = try? JSONDecoder().decode(ProtocolEnvelope<ClipboardAckPayload>.self, from: data) {
+                logger.log(
+                    .info,
+                    category: "Clipboard",
+                    "Received clipboard.ack applied=\(ackEnv.payload.applied) reason=\(ackEnv.payload.skippedReason?.rawValue ?? "none") sha=\(ackEnv.payload.contentSha256.prefix(8))"
+                )
+                callbacks.onClipboardAck(ackEnv.payload)
+            } else {
+                logger.log(.warning, category: "Clipboard", "Failed to decode clipboard.ack payload bytes=\(data.count)")
+            }
         default:
             break
         }
         return true
+    }
+
+    /// Sends an authenticated protocol envelope over the active WebSocket connection.
+    @discardableResult
+    public func sendProtocolEnvelope<P: Codable & Sendable>(type: MessageType, payload: P) -> Bool {
+        sendNotificationEnvelope(type: type, payload: payload)
     }
 
     /// Sends an authenticated protocol envelope over the active WebSocket connection.
@@ -580,6 +617,7 @@ public final class MacServer: @unchecked Sendable {
         lock.unlock()
 
         guard let connection else {
+            logger.log(.warning, category: "WebSocket", "Cannot send type=\(type.rawValue): no active authenticated WebSocket")
             return false
         }
 
@@ -590,6 +628,7 @@ public final class MacServer: @unchecked Sendable {
             payload: payload
         )
         guard let frame = Self.encodeEnvelopeFrame(envelope) else {
+            logger.log(.warning, category: "WebSocket", "Failed to encode frame type=\(type.rawValue)")
             return false
         }
         connection.send(content: frame, completion: .contentProcessed { _ in })
