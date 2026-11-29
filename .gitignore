@@ -1,0 +1,54 @@
+# macOS
+.DS_Store
+.AppleDouble
+.LSOverride
+*.swp
+*~
+
+# Xcode / Swift / macOS build artifacts
+DerivedData/
+.build/
+.swiftpm/
+*.xcuserdata
+*.xcscmblueprint
+*.xccheckout
+*.moved-aside
+*.hmap
+*.ipa
+*.dSYM.zip
+*.dSYM
+
+# Android / Gradle / Kotlin build artifacts
+.gradle/
+build/
+*/build/
+local.properties
+*.apk
+*.aab
+*.ap_
+*.dex
+.cxx/
+captures/
+*.iml
+.idea/
+
+# Secrets, Certificates, Keystores & Signing Materials
+*.jks
+*.keystore
+*.p12
+*.pfx
+*.pem
+*.crt
+*.cer
+*.key
+*.mobileprovision
+*.provisionprofile
+secrets.properties
+.env
+.env.*
+*.token
+
+# Logs & temporary files
+*.log
+tmp/
+temp/
