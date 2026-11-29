@@ -39,14 +39,15 @@ class MacConnectForegroundService : Service() {
             }
 
             else -> {
-                val notification = buildNotification("Ready on Wi-Fi (Not Paired)")
+                val statusText = intent?.getStringExtra(EXTRA_STATUS_TEXT) ?: "Ready on Wi-Fi"
+                val notification = buildNotification(statusText)
                 ServiceCompat.startForeground(
                     this,
                     NOTIFICATION_ID,
                     notification,
                     ServiceInfo.FOREGROUND_SERVICE_TYPE_CONNECTED_DEVICE,
                 )
-                AppLogger.log(LogLevel.INFO, "Service", "Started foreground service type=connectedDevice")
+                AppLogger.log(LogLevel.INFO, "Service", "Foreground service active: $statusText")
                 return START_STICKY
             }
         }
@@ -94,6 +95,7 @@ class MacConnectForegroundService : Service() {
         const val NOTIFICATION_ID = 1001
         const val ACTION_START = "com.macconnect.companion.action.START"
         const val ACTION_STOP = "com.macconnect.companion.action.STOP"
+        const val EXTRA_STATUS_TEXT = "extra_status_text"
 
         fun ensureChannel(context: Context) {
             val manager = context.getSystemService(Context.NOTIFICATION_SERVICE) as NotificationManager
@@ -110,9 +112,10 @@ class MacConnectForegroundService : Service() {
             }
         }
 
-        fun start(context: Context) {
+        fun start(context: Context, statusText: String = "Ready on Wi-Fi") {
             val intent = Intent(context, MacConnectForegroundService::class.java).apply {
                 action = ACTION_START
+                putExtra(EXTRA_STATUS_TEXT, statusText)
             }
             context.startForegroundService(intent)
         }

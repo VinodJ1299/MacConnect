@@ -28,6 +28,11 @@ class MainActivity : ComponentActivity() {
             ) {
                 appState.refreshState()
             }
+            val cameraPermissionLauncher = rememberLauncherForActivityResult(
+                contract = ActivityResultContracts.RequestPermission(),
+            ) {
+                appState.refreshState()
+            }
 
             MacConnectTheme {
                 MainNavigationShell(
@@ -36,6 +41,9 @@ class MainActivity : ComponentActivity() {
                         if (Build.VERSION.SDK_INT >= 33) {
                             notificationPermissionLauncher.launch(Manifest.permission.POST_NOTIFICATIONS)
                         }
+                    },
+                    onRequestCameraPermission = {
+                        cameraPermissionLauncher.launch(Manifest.permission.CAMERA)
                     },
                     onOpenBatterySettings = {
                         val intent = Intent(

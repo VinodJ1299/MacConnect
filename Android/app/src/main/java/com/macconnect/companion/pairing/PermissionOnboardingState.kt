@@ -3,8 +3,8 @@ package com.macconnect.companion.pairing
 enum class PermissionCategory {
     LOCAL_NETWORK,
     NOTIFICATIONS_RUNTIME,
+    CAMERA_QR_PAIRING,
     BATTERY_OPTIMIZATION,
-    CAMERA_QR_FUTURE,
     NOTIFICATION_LISTENER_FUTURE,
     MEDIA_AND_SAF_FUTURE,
 }
@@ -26,6 +26,7 @@ object PermissionOnboardingBuilder {
     fun buildRationales(
         apiLevel: Int,
         postNotificationsGranted: Boolean,
+        cameraGranted: Boolean = false,
         batteryOptimizationIgnored: Boolean,
     ): List<PermissionRationaleItem> {
         return buildList {
@@ -34,7 +35,7 @@ object PermissionOnboardingBuilder {
                     category = PermissionCategory.LOCAL_NETWORK,
                     title = "Local Wi-Fi & Bonjour Discovery",
                     rationale = "Used solely to discover your paired Mac on the same Wi-Fi network without internet servers.",
-                    phaseNote = "Active in Phase 4",
+                    phaseNote = "Active in Phase 5",
                     isRequiredNow = true,
                     isGranted = true,
                 ),
@@ -45,7 +46,7 @@ object PermissionOnboardingBuilder {
                         category = PermissionCategory.NOTIFICATIONS_RUNTIME,
                         title = "Companion Status Notification (Android 13+)",
                         rationale = "Shows a transparent ongoing notification whenever the MacConnect Wi-Fi companion service is active.",
-                        phaseNote = "Active in Phase 4",
+                        phaseNote = "Active in Phase 4+",
                         isRequiredNow = true,
                         isGranted = postNotificationsGranted,
                     ),
@@ -53,22 +54,22 @@ object PermissionOnboardingBuilder {
             }
             add(
                 PermissionRationaleItem(
-                    category = PermissionCategory.BATTERY_OPTIMIZATION,
-                    title = "Background Reliability (OnePlus OxygenOS)",
-                    rationale = "Prevents OxygenOS power management from terminating the Wi-Fi companion connection while your screen is off.",
-                    phaseNote = "Recommended in Phase 4+",
+                    category = PermissionCategory.CAMERA_QR_PAIRING,
+                    title = "Camera (QR Pairing Only)",
+                    rationale = "Used strictly to scan the temporary TLS pairing QR code displayed on your Mac.",
+                    phaseNote = "Active in Phase 5",
                     isRequiredNow = false,
-                    isGranted = batteryOptimizationIgnored,
+                    isGranted = cameraGranted,
                 ),
             )
             add(
                 PermissionRationaleItem(
-                    category = PermissionCategory.CAMERA_QR_FUTURE,
-                    title = "Camera (QR Pairing Only)",
-                    rationale = "Used strictly to scan the temporary TLS pairing QR code displayed on your Mac.",
-                    phaseNote = "Requested in Phase 5",
+                    category = PermissionCategory.BATTERY_OPTIMIZATION,
+                    title = "Background Reliability (Xiaomi / OnePlus Power Policy)",
+                    rationale = "Prevents aggressive OEM power management from terminating the Wi-Fi companion connection while your screen is off.",
+                    phaseNote = "Recommended",
                     isRequiredNow = false,
-                    isGranted = false,
+                    isGranted = batteryOptimizationIgnored,
                 ),
             )
             add(

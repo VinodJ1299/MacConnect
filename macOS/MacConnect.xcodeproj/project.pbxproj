@@ -23,8 +23,14 @@
 		10000001000000000000000E /* DiscoveryService.swift in Sources */ = {isa = PBXBuildFile; fileRef = 20000001000000000000000E /* DiscoveryService.swift */; };
 		10000001000000000000000F /* WebSocketClient.swift in Sources */ = {isa = PBXBuildFile; fileRef = 20000001000000000000000F /* WebSocketClient.swift */; };
 		100000010000000000000010 /* SessionManager.swift in Sources */ = {isa = PBXBuildFile; fileRef = 200000010000000000000010 /* SessionManager.swift */; };
+		100000010000000000000011 /* MacIdentityManager.swift in Sources */ = {isa = PBXBuildFile; fileRef = 200000010000000000000013 /* MacIdentityManager.swift */; };
+		100000010000000000000012 /* PairingManager.swift in Sources */ = {isa = PBXBuildFile; fileRef = 200000010000000000000014 /* PairingManager.swift */; };
+		100000010000000000000013 /* PairingPayloads.swift in Sources */ = {isa = PBXBuildFile; fileRef = 200000010000000000000015 /* PairingPayloads.swift */; };
+		100000010000000000000014 /* WebSocketFraming.swift in Sources */ = {isa = PBXBuildFile; fileRef = 200000010000000000000016 /* WebSocketFraming.swift */; };
+		100000010000000000000015 /* MacServer.swift in Sources */ = {isa = PBXBuildFile; fileRef = 200000010000000000000017 /* MacServer.swift */; };
 		100000010000000000000021 /* ProtocolEnvelopeTests.swift in Sources */ = {isa = PBXBuildFile; fileRef = 200000010000000000000021 /* ProtocolEnvelopeTests.swift */; };
 		100000010000000000000022 /* SessionAndCoordinatorTests.swift in Sources */ = {isa = PBXBuildFile; fileRef = 200000010000000000000022 /* SessionAndCoordinatorTests.swift */; };
+		100000010000000000000023 /* PairingAndServerTests.swift in Sources */ = {isa = PBXBuildFile; fileRef = 200000010000000000000023 /* PairingAndServerTests.swift */; };
 /* End PBXBuildFile section */
 
 /* Begin PBXContainerItemProxy section */
@@ -56,8 +62,14 @@
 		200000010000000000000010 /* SessionManager.swift */ = {isa = PBXFileReference; lastKnownFileType = sourcecode.swift; path = SessionManager.swift; sourceTree = "<group>"; };
 		200000010000000000000011 /* Info.plist */ = {isa = PBXFileReference; lastKnownFileType = text.plist.xml; path = Info.plist; sourceTree = "<group>"; };
 		200000010000000000000012 /* MacConnect.entitlements */ = {isa = PBXFileReference; lastKnownFileType = text.plist.entitlements; path = MacConnect.entitlements; sourceTree = "<group>"; };
+		200000010000000000000013 /* MacIdentityManager.swift */ = {isa = PBXFileReference; lastKnownFileType = sourcecode.swift; path = MacIdentityManager.swift; sourceTree = "<group>"; };
+		200000010000000000000014 /* PairingManager.swift */ = {isa = PBXFileReference; lastKnownFileType = sourcecode.swift; path = PairingManager.swift; sourceTree = "<group>"; };
+		200000010000000000000015 /* PairingPayloads.swift */ = {isa = PBXFileReference; lastKnownFileType = sourcecode.swift; path = PairingPayloads.swift; sourceTree = "<group>"; };
+		200000010000000000000016 /* WebSocketFraming.swift */ = {isa = PBXFileReference; lastKnownFileType = sourcecode.swift; path = WebSocketFraming.swift; sourceTree = "<group>"; };
+		200000010000000000000017 /* MacServer.swift */ = {isa = PBXFileReference; lastKnownFileType = sourcecode.swift; path = MacServer.swift; sourceTree = "<group>"; };
 		200000010000000000000021 /* ProtocolEnvelopeTests.swift */ = {isa = PBXFileReference; lastKnownFileType = sourcecode.swift; path = ProtocolEnvelopeTests.swift; sourceTree = "<group>"; };
 		200000010000000000000022 /* SessionAndCoordinatorTests.swift */ = {isa = PBXFileReference; lastKnownFileType = sourcecode.swift; path = SessionAndCoordinatorTests.swift; sourceTree = "<group>"; };
+		200000010000000000000023 /* PairingAndServerTests.swift */ = {isa = PBXFileReference; lastKnownFileType = sourcecode.swift; path = PairingAndServerTests.swift; sourceTree = "<group>"; };
 		2000000100000000000000F1 /* MacConnect.app */ = {isa = PBXFileReference; explicitFileType = wrapper.application; includeInIndex = 0; path = MacConnect.app; sourceTree = BUILT_PRODUCTS_DIR; };
 		2000000100000000000000F2 /* MacConnectTests.xctest */ = {isa = PBXFileReference; explicitFileType = wrapper.cfbundle; includeInIndex = 0; path = MacConnectTests.xctest; sourceTree = BUILT_PRODUCTS_DIR; };
 /* End PBXFileReference section */
@@ -147,6 +159,8 @@
 			children = (
 				20000001000000000000000B /* KeychainStore.swift */,
 				20000001000000000000000C /* TLSConfiguration.swift */,
+				200000010000000000000013 /* MacIdentityManager.swift */,
+				200000010000000000000014 /* PairingManager.swift */,
 			);
 			path = Security;
 			sourceTree = "<group>";
@@ -157,6 +171,9 @@
 				20000001000000000000000D /* ProtocolEnvelope.swift */,
 				20000001000000000000000E /* DiscoveryService.swift */,
 				20000001000000000000000F /* WebSocketClient.swift */,
+				200000010000000000000015 /* PairingPayloads.swift */,
+				200000010000000000000016 /* WebSocketFraming.swift */,
+				200000010000000000000017 /* MacServer.swift */,
 			);
 			path = Networking;
 			sourceTree = "<group>";
@@ -183,6 +200,7 @@
 			children = (
 				200000010000000000000021 /* ProtocolEnvelopeTests.swift */,
 				200000010000000000000022 /* SessionAndCoordinatorTests.swift */,
+				200000010000000000000023 /* PairingAndServerTests.swift */,
 			);
 			path = MacConnectTests;
 			sourceTree = "<group>";
@@ -282,6 +300,11 @@
 				10000001000000000000000E /* DiscoveryService.swift in Sources */,
 				10000001000000000000000F /* WebSocketClient.swift in Sources */,
 				100000010000000000000010 /* SessionManager.swift in Sources */,
+				100000010000000000000011 /* MacIdentityManager.swift in Sources */,
+				100000010000000000000012 /* PairingManager.swift in Sources */,
+				100000010000000000000013 /* PairingPayloads.swift in Sources */,
+				100000010000000000000014 /* WebSocketFraming.swift in Sources */,
+				100000010000000000000015 /* MacServer.swift in Sources */,
 			);
 			runOnlyForDeploymentPostprocessing = 0;
 		};
@@ -291,6 +314,7 @@
 			files = (
 				100000010000000000000021 /* ProtocolEnvelopeTests.swift in Sources */,
 				100000010000000000000022 /* SessionAndCoordinatorTests.swift in Sources */,
+				100000010000000000000023 /* PairingAndServerTests.swift in Sources */,
 			);
 			runOnlyForDeploymentPostprocessing = 0;
 		};

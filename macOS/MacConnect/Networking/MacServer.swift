@@ -1,0 +1,656 @@
+import CryptoKit
+import Foundation
+import Network
+
+/// Parsed HTTP/1.1 request received over a TLS 1.3 `NWConnection`.
+struct HTTPRequest {
+    let method: String
+    let path: String
+    let headers: [String: String]
+    let body: Data
+}
+
+/// TLS 1.3 HTTPS + WebSocket server advertising `_macconnect._tcp.` via Bonjour (`NWListener`).
+public final class MacServer: @unchecked Sendable {
+    public struct Callbacks: Sendable {
+        public let onListenerReady: @Sendable (UInt16) -> Void
+        public let onListenerFailed: @Sendable (MacConnectError) -> Void
+        public let onClientStateChanged: @Sendable (ConnectionState) -> Void
+        public let onDeviceInfoUpdated: @Sendable (DeviceInfoPayload) -> Void
+        public let onHeartbeatRTT: @Sendable (Int) -> Void
+        public let onPeerRevoked: @Sendable () -> Void
+
+        public init(
+            onListenerReady: @escaping @Sendable (UInt16) -> Void,
+            onListenerFailed: @escaping @Sendable (MacConnectError) -> Void,
+            onClientStateChanged: @escaping @Sendable (ConnectionState) -> Void,
+            onDeviceInfoUpdated: @escaping @Sendable (DeviceInfoPayload) -> Void,
+            onHeartbeatRTT: @escaping @Sendable (Int) -> Void,
+            onPeerRevoked: @escaping @Sendable () -> Void
+        ) {
+            self.onListenerReady = onListenerReady
+            self.onListenerFailed = onListenerFailed
+            self.onClientStateChanged = onClientStateChanged
+            self.onDeviceInfoUpdated = onDeviceInfoUpdated
+            self.onHeartbeatRTT = onHeartbeatRTT
+            self.onPeerRevoked = onPeerRevoked
+        }
+    }
+
+    private let identity: MacIdentityManager
+    private let pairingManager: PairingManager
+    private let sessionManager: SessionManagerProtocol
+    private let logger: AppLogger
+    private let callbacks: Callbacks
+
+    private let queue = DispatchQueue(label: "com.macconnect.server")
+    private let lock = NSLock()
+    private var listener: NWListener?
+    private var activeWebSocketConnection: NWConnection?
+    private var activePort: UInt16?
+
+    public init(
+        identity: MacIdentityManager,
+        pairingManager: PairingManager,
+        sessionManager: SessionManagerProtocol,
+        logger: AppLogger = .shared,
+        callbacks: Callbacks
+    ) {
+        self.identity = identity
+        self.pairingManager = pairingManager
+        self.sessionManager = sessionManager
+        self.logger = logger
+        self.callbacks = callbacks
+    }
+
+    public func currentPort() -> UInt16? {
+        lock.lock()
+        defer { lock.unlock() }
+        return activePort
+    }
+
+    public func start(preferredPort: UInt16 = 0, advertiseBonjour: Bool = true) throws {
+        stop()
+
+        let tlsOptions = TLSConfigurationProvider.makeServerTLSOptions(identity: identity.secIdentity)
+        let parameters = NWParameters(tls: tlsOptions)
+        parameters.allowLocalEndpointReuse = true
+        parameters.includePeerToPeer = false
+
+        let newListener: NWListener
+        if preferredPort > 0, let port = NWEndpoint.Port(rawValue: preferredPort) {
+            newListener = try NWListener(using: parameters, on: port)
+        } else {
+            newListener = try NWListener(using: parameters)
+        }
+
+        if advertiseBonjour {
+            let macName = Host.current().localizedName ?? "Mac"
+            var txt = NetService.data(fromTXTRecord: [
+                "v": Data("1.0".utf8),
+                "id": Data(identity.macDeviceId.prefix(16).utf8),
+                "name": Data(macName.prefix(48).utf8),
+                "cap": Data("ws,https".utf8),
+            ])
+            newListener.service = NWListener.Service(
+                name: macName,
+                type: BonjourDiscoveryService.companionServiceType,
+                domain: "local.",
+                txtRecord: txt
+            )
+            _ = txt
+        }
+
+        newListener.stateUpdateHandler = { [weak self] state in
+            guard let self else { return }
+            switch state {
+            case .ready:
+                if let port = newListener.port?.rawValue {
+                    self.lock.lock()
+                    self.activePort = port
+                    self.lock.unlock()
+                    self.logger.log(.info, category: "Server", "TLS 1.3 MacServer listening on port \(port)")
+                    self.callbacks.onListenerReady(port)
+                }
+            case .failed(let err):
+                self.logger.log(.error, category: "Server", "MacServer failed: \(err.localizedDescription)")
+                self.callbacks.onListenerFailed(.connectionFailed(reason: err.localizedDescription))
+            case .waiting(let err):
+                if case .posix(let code) = err, code == .EPERM {
+                    self.callbacks.onListenerFailed(.localNetworkDenied)
+                }
+            case .cancelled:
+                self.lock.lock()
+                self.activePort = nil
+                self.lock.unlock()
+            default:
+                break
+            }
+        }
+
+        newListener.newConnectionHandler = { [weak self] connection in
+            self?.handleIncomingConnection(connection)
+        }
+
+        lock.lock()
+        self.listener = newListener
+        lock.unlock()
+
+        newListener.start(queue: queue)
+    }
+
+    public func stop() {
+        lock.lock()
+        let activeListener = listener
+        let activeWS = activeWebSocketConnection
+        listener = nil
+        activeWebSocketConnection = nil
+        activePort = nil
+        lock.unlock()
+
+        activeWS?.cancel()
+        activeListener?.cancel()
+    }
+
+    public func disconnectClient() {
+        lock.lock()
+        let ws = activeWebSocketConnection
+        activeWebSocketConnection = nil
+        lock.unlock()
+
+        if let ws {
+            let closeFrame = WebSocketFraming.encodeCloseFrame(code: 1000, reason: "Disconnected")
+            ws.send(content: closeFrame, completion: .contentProcessed { _ in
+                ws.cancel()
+            })
+        }
+    }
+
+    // MARK: - Connection & HTTP/1.1 Handling
+
+    private func handleIncomingConnection(_ connection: NWConnection) {
+        let sourceIP = Self.extractIP(from: connection.endpoint)
+        connection.stateUpdateHandler = { [weak self] state in
+            if case .failed(let error) = state {
+                self?.logger.log(.debug, category: "Server", "Client connection closed/failed: \(error.localizedDescription)")
+            }
+        }
+        connection.start(queue: queue)
+        receiveHTTPRequest(on: connection, buffer: Data(), sourceIP: sourceIP)
+    }
+
+    private func receiveHTTPRequest(on connection: NWConnection, buffer: Data, sourceIP: String) {
+        connection.receive(minimumIncompleteLength: 1, maximumLength: 65_536) { [weak self] data, _, isComplete, error in
+            guard let self else { return }
+            if let error {
+                self.logger.log(.debug, category: "Server", "HTTP receive error: \(error.localizedDescription)")
+                connection.cancel()
+                return
+            }
+            var accumulated = buffer
+            if let data {
+                accumulated.append(data)
+            }
+            if accumulated.count > 262_144 {
+                self.sendHTTPJSON(
+                    on: connection,
+                    statusCode: 400,
+                    statusText: "Bad Request",
+                    body: ErrorPayload(code: .invalidEnvelope, category: "protocol", message: "Request too large.", retryable: false, retryAfterMs: nil, details: nil)
+                )
+                return
+            }
+
+            if let parsed = Self.parseHTTPRequest(from: accumulated) {
+                Task {
+                    await self.routeHTTPRequest(parsed, on: connection, sourceIP: sourceIP)
+                }
+            } else if isComplete {
+                connection.cancel()
+            } else {
+                self.receiveHTTPRequest(on: connection, buffer: accumulated, sourceIP: sourceIP)
+            }
+        }
+    }
+
+    private func routeHTTPRequest(_ req: HTTPRequest, on connection: NWConnection, sourceIP: String) async {
+        // Pre-auth surface: ONLY POST /v1/pair/request and POST /v1/auth/refresh
+        if req.method == "POST", req.path == "/v1/pair/request" {
+            guard let pairingReq = try? JSONDecoder().decode(PairingRequestPayload.self, from: req.body) else {
+                sendHTTPJSON(
+                    on: connection,
+                    statusCode: 400,
+                    statusText: "Bad Request",
+                    body: ErrorPayload(code: .invalidEnvelope, category: "protocol", message: "Malformed pairing request.", retryable: false, retryAfterMs: nil, details: nil)
+                )
+                return
+            }
+            let result = await pairingManager.handlePairingRequest(pairingReq, sourceIP: sourceIP)
+            if let err = result.error {
+                sendHTTPJSON(on: connection, statusCode: result.statusCode, statusText: Self.httpStatusText(result.statusCode), body: err)
+            } else if let resp = result.response {
+                sendHTTPJSON(on: connection, statusCode: result.statusCode, statusText: Self.httpStatusText(result.statusCode), body: resp)
+            }
+            return
+        }
+
+        if req.method == "POST", req.path == "/v1/auth/refresh" {
+            guard let refreshReq = try? JSONDecoder().decode(AuthRefreshRequestPayload.self, from: req.body) else {
+                sendHTTPJSON(
+                    on: connection,
+                    statusCode: 400,
+                    statusText: "Bad Request",
+                    body: ErrorPayload(code: .invalidEnvelope, category: "protocol", message: "Malformed refresh request.", retryable: false, retryAfterMs: nil, details: nil)
+                )
+                return
+            }
+            let result = await pairingManager.handleTokenRefresh(refreshReq)
+            if let err = result.error {
+                if result.statusCode == 401, err.message.contains("revoked") {
+                    callbacks.onPeerRevoked()
+                }
+                sendHTTPJSON(on: connection, statusCode: result.statusCode, statusText: Self.httpStatusText(result.statusCode), body: err)
+            } else if let resp = result.response {
+                sendHTTPJSON(on: connection, statusCode: 200, statusText: "OK", body: resp)
+            }
+            return
+        }
+
+        // Authenticated endpoints require valid Bearer token + X-MacConnect-Device-Id
+        guard let deviceId = req.headers["x-macconnect-device-id"]?.lowercased(),
+              let bearer = Self.extractBearerToken(from: req.headers["authorization"]),
+              (try? sessionManager.validateAccessToken(bearer, deviceId: deviceId, nowMs: Int64(Date().timeIntervalSince1970 * 1000))) == true else {
+            sendHTTPJSON(
+                on: connection,
+                statusCode: 401,
+                statusText: "Unauthorized",
+                body: ErrorPayload(code: .unauthorized, category: "auth", message: "Valid bearer token required.", retryable: false, retryAfterMs: nil, details: nil)
+            )
+            return
+        }
+
+        if req.method == "POST", req.path == "/v1/auth/revoke" {
+            try? sessionManager.revokePairedDevice()
+            callbacks.onPeerRevoked()
+            sendHTTPJSON(on: connection, statusCode: 200, statusText: "OK", body: ["revoked": true])
+            disconnectClient()
+            return
+        }
+
+        if req.method == "GET", req.path == "/v1/device/info" {
+            let macName = Host.current().localizedName ?? "Mac"
+            let macInfo = DeviceInfoPayload(
+                deviceId: identity.macDeviceId,
+                platform: .macos,
+                deviceName: macName,
+                manufacturer: "Apple",
+                model: "Mac",
+                osVersion: ProcessInfo.processInfo.operatingSystemVersionString,
+                apiLevel: nil,
+                appVersion: "1.0.0",
+                capabilities: DeviceCapabilities(
+                    wirelessAdb: true,
+                    notificationSync: true,
+                    safFiles: true,
+                    mediaStorePhotos: true,
+                    callNotifications: true,
+                    callControlRole: .none,
+                    clipboardPush: true
+                )
+            )
+            sendHTTPJSON(on: connection, statusCode: 200, statusText: "OK", body: macInfo)
+            return
+        }
+
+        if req.method == "GET", req.path == "/v1/ws",
+           req.headers["upgrade"]?.lowercased() == "websocket",
+           let wsKey = req.headers["sec-websocket-key"] {
+            upgradeToWebSocket(on: connection, wsKey: wsKey, expectedDeviceId: deviceId)
+            return
+        }
+
+        sendHTTPJSON(
+            on: connection,
+            statusCode: 404,
+            statusText: "Not Found",
+            body: ErrorPayload(code: .notFound, category: "protocol", message: "Unknown endpoint \(req.path)", retryable: false, retryAfterMs: nil, details: nil)
+        )
+    }
+
+    // MARK: - WebSocket Upgrade & Authenticated Session
+
+    private func upgradeToWebSocket(on connection: NWConnection, wsKey: String, expectedDeviceId: String) {
+        let accept = WebSocketFraming.acceptHeaderValue(forClientKey: wsKey)
+        let handshake = "HTTP/1.1 101 Switching Protocols\r\n" +
+            "Upgrade: websocket\r\n" +
+            "Connection: Upgrade\r\n" +
+            "Sec-WebSocket-Accept: \(accept)\r\n\r\n"
+
+        connection.send(content: Data(handshake.utf8), completion: .contentProcessed { [weak self] error in
+            guard let self else { return }
+            if let error {
+                self.logger.log(.error, category: "WebSocket", "101 handshake send failed: \(error.localizedDescription)")
+                connection.cancel()
+                return
+            }
+
+            let nonce = PairingManager.randomBase64URL(byteCount: 24)
+            let nowMs = Int64(Date().timeIntervalSince1970 * 1000)
+            let challenge = AuthChallengePayload(
+                nonce: nonce,
+                serverTimestampMs: nowMs,
+                expiresAtMs: nowMs + 5_000
+            )
+            let env = ProtocolEnvelope(
+                type: .authChallenge,
+                timestamp: nowMs,
+                deviceId: self.identity.macDeviceId,
+                payload: challenge
+            )
+            guard let frameData = Self.encodeEnvelopeFrame(env) else {
+                connection.cancel()
+                return
+            }
+
+            self.callbacks.onClientStateChanged(.authenticating)
+            connection.send(content: frameData, completion: .contentProcessed { err in
+                if err != nil {
+                    connection.cancel()
+                    return
+                }
+                self.startWebSocketReadLoop(
+                    on: connection,
+                    expectedDeviceId: expectedDeviceId,
+                    expectedNonce: nonce,
+                    nonceExpiresAtMs: nowMs + 5_000
+                )
+            })
+        })
+    }
+
+    private final class WebSocketReadState: @unchecked Sendable {
+        var isAuthenticated = false
+        var buffer = Data()
+    }
+
+    private func startWebSocketReadLoop(
+        on connection: NWConnection,
+        expectedDeviceId: String,
+        expectedNonce: String,
+        nonceExpiresAtMs: Int64
+    ) {
+        let state = WebSocketReadState()
+
+        // Enforce 5-second auth timeout
+        queue.asyncAfter(deadline: .now() + 5.0) { [weak self] in
+            guard let self else { return }
+            self.lock.lock()
+            let currentActive = self.activeWebSocketConnection
+            self.lock.unlock()
+            if currentActive !== connection && !state.isAuthenticated {
+                connection.send(content: WebSocketFraming.encodeCloseFrame(code: 4001, reason: "Auth timeout"), completion: .contentProcessed { _ in
+                    connection.cancel()
+                })
+            }
+        }
+
+        func readNext() {
+            connection.receive(minimumIncompleteLength: 1, maximumLength: 65_536) { [weak self] data, _, isComplete, error in
+                guard let self else { return }
+                if error != nil || (isComplete && (data == nil || data?.isEmpty == true)) {
+                    self.handleSocketClosed(connection)
+                    return
+                }
+                if let data {
+                    state.buffer.append(data)
+                }
+
+                do {
+                    let frames = try WebSocketFraming.parseFrames(from: &state.buffer)
+                    for frame in frames {
+                        switch frame.opcode {
+                        case .close:
+                            self.handleSocketClosed(connection)
+                            return
+                        case .ping:
+                            let pong = WebSocketFraming.encodeServerFrame(opcode: .pong, payload: frame.payload)
+                            connection.send(content: pong, completion: .contentProcessed { _ in })
+                        case .pong:
+                            break
+                        case .text:
+                            let keepOpen = self.handleWebSocketText(
+                                frame.payload,
+                                on: connection,
+                                expectedDeviceId: expectedDeviceId,
+                                expectedNonce: expectedNonce,
+                                nonceExpiresAtMs: nonceExpiresAtMs,
+                                isAuthenticated: &state.isAuthenticated
+                            )
+                            if !keepOpen {
+                                return
+                            }
+                        default:
+                            break
+                        }
+                    }
+                    readNext()
+                } catch {
+                    self.logger.log(.warning, category: "WebSocket", "Frame parse failure: \(error.localizedDescription)")
+                    self.handleSocketClosed(connection)
+                }
+            }
+        }
+
+        readNext()
+    }
+
+    private func handleWebSocketText(
+        _ data: Data,
+        on connection: NWConnection,
+        expectedDeviceId: String,
+        expectedNonce: String,
+        nonceExpiresAtMs: Int64,
+        isAuthenticated: inout Bool
+    ) -> Bool {
+        // Peek envelope header
+        struct EnvelopeHeader: Decodable {
+            let id: UUID
+            let type: MessageType
+            let timestamp: Int64
+            let correlationId: UUID?
+            let deviceId: String
+            let version: String
+        }
+
+        guard let header = try? JSONDecoder().decode(EnvelopeHeader.self, from: data),
+              header.version == "1.0",
+              header.deviceId.lowercased() == expectedDeviceId else {
+            sendClose(on: connection, code: 4002, reason: "Invalid envelope or version")
+            return false
+        }
+
+        let nowMs = Int64(Date().timeIntervalSince1970 * 1000)
+        guard abs(nowMs - header.timestamp) <= 300_000,
+              sessionManager.recordSeenEnvelopeID(header.id, now: Date()) else {
+            sendClose(on: connection, code: 4001, reason: "Replay or clock skew violation")
+            return false
+        }
+
+        if !isAuthenticated {
+            guard header.type == .authVerify,
+                  nowMs <= nonceExpiresAtMs,
+                  let verifyEnv = try? JSONDecoder().decode(ProtocolEnvelope<AuthVerifyPayload>.self, from: data),
+                  verifyEnv.payload.nonce == expectedNonce,
+                  verifySignature(verifyEnv.payload, deviceId: expectedDeviceId) else {
+                sendClose(on: connection, code: 4001, reason: "Authentication failed")
+                return false
+            }
+
+            isAuthenticated = true
+            lock.lock()
+            let previous = activeWebSocketConnection
+            activeWebSocketConnection = connection
+            lock.unlock()
+            previous?.cancel()
+
+            let ack = AuthAckPayload(
+                authenticated: true,
+                sessionId: UUID(),
+                grantedScopes: ["telemetry"]
+            )
+            let ackEnv = ProtocolEnvelope(
+                type: .authAck,
+                timestamp: nowMs,
+                correlationId: header.id,
+                deviceId: identity.macDeviceId,
+                payload: ack
+            )
+            if let frame = Self.encodeEnvelopeFrame(ackEnv) {
+                connection.send(content: frame, completion: .contentProcessed { _ in })
+            }
+            logger.log(.info, category: "WebSocket", "Authenticated WSS session for prefix=\(expectedDeviceId.prefix(8))")
+            callbacks.onDeviceInfoUpdated(verifyEnv.payload.deviceInfo)
+            callbacks.onClientStateChanged(.connected)
+            return true
+        }
+
+        switch header.type {
+        case .systemPing:
+            if let pingEnv = try? JSONDecoder().decode(ProtocolEnvelope<PingPayload>.self, from: data) {
+                let rtt = max(0, Int(nowMs - pingEnv.payload.sentAtMs))
+                let pong = PongPayload(
+                    kind: "pong",
+                    seq: pingEnv.payload.seq,
+                    sentAtMs: pingEnv.payload.sentAtMs,
+                    receivedAtMs: nowMs,
+                    rttMs: rtt,
+                    sessionState: "connected"
+                )
+                let pongEnv = ProtocolEnvelope(
+                    type: .systemPong,
+                    timestamp: nowMs,
+                    correlationId: header.id,
+                    deviceId: identity.macDeviceId,
+                    payload: pong
+                )
+                if let frame = Self.encodeEnvelopeFrame(pongEnv) {
+                    connection.send(content: frame, completion: .contentProcessed { _ in })
+                }
+                callbacks.onHeartbeatRTT(rtt)
+            }
+        case .deviceInfo:
+            if let infoEnv = try? JSONDecoder().decode(ProtocolEnvelope<DeviceInfoPayload>.self, from: data) {
+                callbacks.onDeviceInfoUpdated(infoEnv.payload)
+            }
+        default:
+            break
+        }
+        return true
+    }
+
+    private func verifySignature(_ verify: AuthVerifyPayload, deviceId: String) -> Bool {
+        guard let record = try? sessionManager.loadPairedDevice(),
+              record.deviceId == deviceId,
+              let pubKeyB64 = record.publicKeyBase64,
+              let pubKeyData = Data(base64Encoded: pubKeyB64),
+              let sigData = Data(base64Encoded: verify.signatureBase64),
+              let pubKey = try? P256.Signing.PublicKey(derRepresentation: pubKeyData),
+              let ecdsaSig = try? P256.Signing.ECDSASignature(derRepresentation: sigData) else {
+            return false
+        }
+        let msg = Data("\(verify.nonce)|\(deviceId)|\(verify.clientTimestampMs)".utf8)
+        return pubKey.isValidSignature(ecdsaSig, for: msg)
+    }
+
+    private func sendClose(on connection: NWConnection, code: UInt16, reason: String) {
+        let frame = WebSocketFraming.encodeCloseFrame(code: code, reason: reason)
+        connection.send(content: frame, completion: .contentProcessed { _ in
+            connection.cancel()
+        })
+        handleSocketClosed(connection)
+    }
+
+    private func handleSocketClosed(_ connection: NWConnection) {
+        lock.lock()
+        let wasActive = activeWebSocketConnection === connection
+        if wasActive {
+            activeWebSocketConnection = nil
+        }
+        lock.unlock()
+        connection.cancel()
+        if wasActive {
+            callbacks.onClientStateChanged(.disconnected)
+        }
+    }
+
+    private func sendHTTPJSON<T: Encodable>(on connection: NWConnection, statusCode: Int, statusText: String, body: T) {
+        let jsonData = (try? JSONEncoder().encode(body)) ?? Data("{}".utf8)
+        let header = "HTTP/1.1 \(statusCode) \(statusText)\r\n" +
+            "Content-Type: application/json\r\n" +
+            "Content-Length: \(jsonData.count)\r\n" +
+            "Connection: close\r\n\r\n"
+        var full = Data(header.utf8)
+        full.append(jsonData)
+        connection.send(content: full, completion: .contentProcessed { _ in
+            connection.cancel()
+        })
+    }
+
+    private static func encodeEnvelopeFrame<P: Codable & Sendable>(_ envelope: ProtocolEnvelope<P>) -> Data? {
+        guard let data = try? JSONEncoder().encode(envelope) else { return nil }
+        return WebSocketFraming.encodeServerFrame(opcode: .text, payload: data)
+    }
+
+    private static func parseHTTPRequest(from data: Data) -> HTTPRequest? {
+        let separator = Data("\r\n\r\n".utf8)
+        guard let range = data.range(of: separator) else { return nil }
+
+        let headerData = data[..<range.lowerBound]
+        guard let headerText = String(data: headerData, encoding: .utf8) else { return nil }
+        let lines = headerText.components(separatedBy: "\r\n")
+        guard let requestLine = lines.first else { return nil }
+        let parts = requestLine.split(separator: " ", maxSplits: 2)
+        guard parts.count >= 2 else { return nil }
+
+        var headers: [String: String] = [:]
+        for line in lines.dropFirst() {
+            if let colon = line.firstIndex(of: ":") {
+                let key = line[..<colon].trimmingCharacters(in: .whitespacesAndNewlines).lowercased()
+                let value = line[line.index(after: colon)...].trimmingCharacters(in: .whitespacesAndNewlines)
+                headers[key] = value
+            }
+        }
+
+        let bodyStart = range.upperBound
+        let contentLength = Int(headers["content-length"] ?? "0") ?? 0
+        guard data.count >= bodyStart + contentLength else { return nil }
+
+        let body = Data(data[bodyStart..<(bodyStart + contentLength)])
+        let pathOnly = String(parts[1].split(separator: "?").first ?? parts[1])
+        return HTTPRequest(method: String(parts[0]), path: pathOnly, headers: headers, body: body)
+    }
+
+    private static func extractBearerToken(from header: String?) -> String? {
+        guard let header, header.lowercased().hasPrefix("bearer ") else { return nil }
+        return String(header.dropFirst(7)).trimmingCharacters(in: .whitespacesAndNewlines)
+    }
+
+    private static func extractIP(from endpoint: NWEndpoint) -> String {
+        if case let .hostPort(host, _) = endpoint {
+            return "\(host)"
+        }
+        return "unknown"
+    }
+
+    private static func httpStatusText(_ code: Int) -> String {
+        switch code {
+        case 200: return "OK"
+        case 400: return "Bad Request"
+        case 401: return "Unauthorized"
+        case 403: return "Forbidden"
+        case 404: return "Not Found"
+        case 429: return "Too Many Requests"
+        default: return "Internal Server Error"
+        }
+    }
+}

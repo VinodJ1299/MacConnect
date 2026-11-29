@@ -43,6 +43,9 @@ public struct RootSplitView: View {
                 }
         }
         .navigationTitle(coordinator.selectedSection.title)
+        .onAppear {
+            coordinator.startServerIfNeeded()
+        }
     }
 
     @ViewBuilder

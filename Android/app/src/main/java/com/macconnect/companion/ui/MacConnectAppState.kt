@@ -4,24 +4,30 @@ import android.Manifest
 import android.content.Context
 import android.content.pm.PackageManager
 import android.os.Build
+import android.os.Handler
+import android.os.Looper
 import androidx.compose.runtime.getValue
 import androidx.compose.runtime.mutableStateOf
 import androidx.compose.runtime.setValue
 import androidx.core.content.ContextCompat
 import com.macconnect.companion.device.DeviceCapabilityDetector
-import com.macconnect.companion.device.DeviceProfileSnapshot
 import com.macconnect.companion.device.MacConnectForegroundService
 import com.macconnect.companion.networking.DiscoveredMacEndpoint
 import com.macconnect.companion.networking.DiscoveryState
+import com.macconnect.companion.networking.MacConnectWebSocketClient
 import com.macconnect.companion.networking.NsdDiscoveryManager
 import com.macconnect.companion.networking.NsdDiscoveryProtocol
+import com.macconnect.companion.networking.SessionConnectionState
+import com.macconnect.companion.pairing.PairedMacTrust
+import com.macconnect.companion.pairing.PairingClient
 import com.macconnect.companion.pairing.PermissionOnboardingBuilder
 import com.macconnect.companion.pairing.PermissionRationaleItem
+import com.macconnect.companion.pairing.QrPayloadParser
 import com.macconnect.companion.security.AndroidKeystoreManager
 import com.macconnect.companion.security.AppLogger
 import com.macconnect.companion.security.KeystoreStorageProtocol
-import com.macconnect.companion.security.LogEntry
 import com.macconnect.companion.security.LogLevel
+import java.util.concurrent.Executors
 
 enum class CompanionDestination(val title: String) {
     STATUS("Status"),
@@ -31,7 +37,7 @@ enum class CompanionDestination(val title: String) {
 }
 
 /**
- * UI state holder for the Phase 4 Android companion shell.
+ * UI state holder for MacConnect Android Companion (Phases 4 & 5).
  * Never fabricates Mac pairing or active connection state.
  */
 class MacConnectAppState(
@@ -40,6 +46,9 @@ class MacConnectAppState(
     private val discoveryManager: NsdDiscoveryProtocol = NsdDiscoveryManager(context),
 ) {
     private val appContext = context.applicationContext
+    private val mainHandler = Handler(Looper.getMainLooper())
+    private val ioExecutor = Executors.newSingleThreadExecutor()
+    private val pairingClient = PairingClient(keystore)
 
     var selectedDestination by mutableStateOf(CompanionDestination.STATUS)
     var deviceProfile by mutableStateOf(DeviceCapabilityDetector.snapshot(appContext))
@@ -52,17 +61,54 @@ class MacConnectAppState(
         private set
     var foregroundServiceRunning by mutableStateOf(false)
         private set
-    var postNotificationsGranted by mutableStateOf(checkPostNotifications(appContext))
+    var postNotificationsGranted by mutableStateOf(checkPermission(appContext, Manifest.permission.POST_NOTIFICATIONS, minApi = 33))
+        private set
+    var cameraGranted by mutableStateOf(checkPermission(appContext, Manifest.permission.CAMERA, minApi = 23))
         private set
     var rationales by mutableStateOf<List<PermissionRationaleItem>>(emptyList())
         private set
-    var recentLogs by mutableStateOf<List<LogEntry>>(emptyList())
+    var recentLogs by mutableStateOf(AppLogger.recentEntries())
         private set
     var lastErrorMessage by mutableStateOf<String?>(null)
         private set
 
+    // Phase 5 — Pairing & Authenticated Session State
+    var pairedTrust by mutableStateOf<PairedMacTrust?>(null)
+        private set
+    var connectionState by mutableStateOf<SessionConnectionState>(SessionConnectionState.Unpaired)
+        private set
+    var showQrPairing by mutableStateOf(false)
+    var isPairingBusy by mutableStateOf(false)
+        private set
+
+    private val wsClient = MacConnectWebSocketClient(
+        keystore = keystore,
+        pairingClient = pairingClient,
+        onStateChanged = { newState ->
+            mainHandler.post {
+                connectionState = newState
+                if (newState is SessionConnectionState.Revoked) {
+                    pairedTrust = null
+                }
+                updateServiceBannerIfRunning(newState)
+                recentLogs = AppLogger.recentEntries()
+            }
+        },
+        onTrustUpdated = { updated ->
+            mainHandler.post {
+                pairedTrust = updated
+            }
+        },
+    )
+
     init {
         initializeIdentity()
+        pairedTrust = pairingClient.loadTrust()
+        connectionState = if (pairedTrust == null) {
+            SessionConnectionState.Unpaired
+        } else {
+            SessionConnectionState.Disconnected
+        }
         refreshState()
     }
 
@@ -77,30 +123,111 @@ class MacConnectAppState(
 
     fun refreshState() {
         deviceProfile = DeviceCapabilityDetector.snapshot(appContext)
-        postNotificationsGranted = checkPostNotifications(appContext)
+        postNotificationsGranted = checkPermission(appContext, Manifest.permission.POST_NOTIFICATIONS, minApi = 33)
+        cameraGranted = checkPermission(appContext, Manifest.permission.CAMERA, minApi = 23)
         rationales = PermissionOnboardingBuilder.buildRationales(
             apiLevel = deviceProfile.apiLevel,
             postNotificationsGranted = postNotificationsGranted,
+            cameraGranted = cameraGranted,
             batteryOptimizationIgnored = deviceProfile.isBatteryOptimizationIgnored,
         )
         recentLogs = AppLogger.recentEntries()
+    }
+
+    fun startQrPairing(rawJson: String) {
+        if (isPairingBusy) return
+        lastErrorMessage = null
+        isPairingBusy = true
+
+        ioExecutor.execute {
+            runCatching {
+                val qr = QrPayloadParser.parse(rawJson)
+                val trust = pairingClient.pairWithQr(qr, deviceProfile)
+                trust
+            }.onSuccess { trust ->
+                mainHandler.post {
+                    isPairingBusy = false
+                    showQrPairing = false
+                    pairedTrust = trust
+                    connectionState = SessionConnectionState.Disconnected
+                    recentLogs = AppLogger.recentEntries()
+                    connectToPairedMac()
+                }
+            }.onFailure { err ->
+                AppLogger.log(LogLevel.WARN, "Pairing", "Pairing failed: ${err.message}")
+                mainHandler.post {
+                    isPairingBusy = false
+                    lastErrorMessage = err.message ?: "Pairing failed"
+                    recentLogs = AppLogger.recentEntries()
+                }
+            }
+        }
+    }
+
+    fun connectToPairedMac() {
+        val trust = pairedTrust ?: return
+        lastErrorMessage = null
+        wsClient.connect(trust, deviceProfile)
+        if (postNotificationsGranted) {
+            MacConnectForegroundService.start(appContext, "Connecting to ${trust.macDisplayName}…")
+            foregroundServiceRunning = true
+        }
+    }
+
+    fun disconnectSession() {
+        wsClient.disconnect()
+        if (foregroundServiceRunning) {
+            MacConnectForegroundService.stop(appContext)
+            foregroundServiceRunning = false
+        }
+        recentLogs = AppLogger.recentEntries()
+    }
+
+    fun revokePairedMac() {
+        val trust = pairedTrust
+        wsClient.disconnect()
+        if (foregroundServiceRunning) {
+            MacConnectForegroundService.stop(appContext)
+            foregroundServiceRunning = false
+        }
+        ioExecutor.execute {
+            if (trust != null) {
+                pairingClient.revokeRemoteBestEffort(trust)
+            } else {
+                pairingClient.clearLocalTrust()
+            }
+            mainHandler.post {
+                pairedTrust = null
+                connectionState = SessionConnectionState.Revoked
+                recentLogs = AppLogger.recentEntries()
+            }
+        }
     }
 
     fun startDiscovery() {
         lastErrorMessage = null
         discoveryManager.startDiscovery(
             onStateChanged = { state ->
-                discoveryState = state
-                if (state is DiscoveryState.WifiUnavailable) {
-                    lastErrorMessage = state.reason
-                } else if (state is DiscoveryState.Failed) {
-                    lastErrorMessage = state.reason
+                mainHandler.post {
+                    discoveryState = state
+                    if (state is DiscoveryState.WifiUnavailable) {
+                        lastErrorMessage = state.reason
+                    } else if (state is DiscoveryState.Failed) {
+                        lastErrorMessage = state.reason
+                    }
+                    recentLogs = AppLogger.recentEntries()
                 }
-                recentLogs = AppLogger.recentEntries()
             },
             onEndpointsChanged = { endpoints ->
-                discoveredMacs = endpoints
-                recentLogs = AppLogger.recentEntries()
+                mainHandler.post {
+                    discoveredMacs = endpoints
+                    // If paired Mac resolved on new IP/port via NSD, update endpoint seamlessly
+                    val resolved = endpoints.firstOrNull { it.resolved && it.hostAddress != null && it.port != null }
+                    if (resolved != null && pairedTrust != null) {
+                        wsClient.updateEndpointAndReconnect(resolved.hostAddress!!, resolved.port!!)
+                    }
+                    recentLogs = AppLogger.recentEntries()
+                }
             },
         )
     }
@@ -118,7 +245,8 @@ class MacConnectAppState(
             return
         }
         lastErrorMessage = null
-        MacConnectForegroundService.start(appContext)
+        val text = if (pairedTrust != null) "Paired (${pairedTrust!!.macHost})" else "Ready on Wi-Fi (Not Paired)"
+        MacConnectForegroundService.start(appContext, text)
         foregroundServiceRunning = true
         recentLogs = AppLogger.recentEntries()
     }
@@ -133,13 +261,26 @@ class MacConnectAppState(
         lastErrorMessage = null
     }
 
+    private fun updateServiceBannerIfRunning(state: SessionConnectionState) {
+        if (!foregroundServiceRunning || !postNotificationsGranted) return
+        val statusText = when (state) {
+            is SessionConnectionState.Connected -> {
+                val rttSuffix = state.rttMs?.let { " (${it} ms)" } ?: ""
+                "Connected to Mac$rttSuffix"
+            }
+            is SessionConnectionState.Reconnecting -> "Reconnecting (Attempt ${state.attempt})…"
+            is SessionConnectionState.Authenticating -> "Authenticating TLS Session…"
+            is SessionConnectionState.ConnectingTls -> "Connecting over TLS 1.3…"
+            SessionConnectionState.Revoked -> "Mac Trust Revoked"
+            else -> "Ready on Wi-Fi"
+        }
+        MacConnectForegroundService.start(appContext, statusText)
+    }
+
     companion object {
-        private fun checkPostNotifications(context: Context): Boolean {
-            return if (Build.VERSION.SDK_INT >= 33) {
-                ContextCompat.checkSelfPermission(
-                    context,
-                    Manifest.permission.POST_NOTIFICATIONS,
-                ) == PackageManager.PERMISSION_GRANTED
+        private fun checkPermission(context: Context, permission: String, minApi: Int): Boolean {
+            return if (Build.VERSION.SDK_INT >= minApi) {
+                ContextCompat.checkSelfPermission(context, permission) == PackageManager.PERMISSION_GRANTED
             } else {
                 true
             }

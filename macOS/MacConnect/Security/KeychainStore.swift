@@ -44,7 +44,14 @@ public final class KeychainStore: KeychainStoreProtocol, @unchecked Sendable {
         attributes[kSecValueData as String] = data
         attributes[kSecAttrAccessible as String] = kSecAttrAccessibleAfterFirstUnlockThisDeviceOnly
 
-        let status = SecItemAdd(attributes as CFDictionary, nil)
+        var status = SecItemAdd(attributes as CFDictionary, nil)
+        if status == errSecMissingEntitlement {
+            // Ad-hoc signed local builds lack Data Protection Keychain entitlements;
+            // fall back cleanly to the user's login Keychain.
+            var loginAttributes = query
+            loginAttributes[kSecValueData as String] = data
+            status = SecItemAdd(loginAttributes as CFDictionary, nil)
+        }
         guard status == errSecSuccess else {
             logger.log(.error, category: "Security", "Keychain save failed for account=\(account) status=\(status)")
             throw MacConnectError.keychainFailure(status: status, operation: "save")

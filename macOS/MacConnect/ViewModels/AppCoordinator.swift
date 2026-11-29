@@ -1,3 +1,4 @@
+import AppKit
 import Foundation
 import Observation
 import SwiftUI
@@ -19,8 +20,8 @@ public struct FeatureIndicator: Identifiable, Equatable, Sendable {
     }
 }
 
-/// Central `@MainActor` coordinator managing discovery, session state, and navigation.
-/// Never fabricates device connectivity: reflects real Keychain & `NWBrowser` state only.
+/// Central `@MainActor` coordinator managing discovery, TLS 1.3 server, QR pairing, and session state.
+/// Never fabricates device connectivity: reflects real Keychain, `NWListener`, and `NWBrowser` state only.
 @MainActor
 @Observable
 public final class AppCoordinator {
@@ -32,11 +33,26 @@ public final class AppCoordinator {
     public var lastError: MacConnectError?
     public var recentLogs: [LogEntry] = []
 
+    // Phase 5 — Server, QR Pairing & Heartbeat state
+    public var serverPort: UInt16?
+    public var activeQRPayload: QRPayload?
+    public var activeQRImage: NSImage?
+    public var activeQRJSONString: String?
+    public var qrSecondsRemaining: Int = 0
+    public var pendingPairingApproval: PendingPairingApproval?
+    public var lastHeartbeatRTTMs: Int?
+    public var lastSyncDate: Date?
+
     public let settings: SettingsStore
     private let discoveryService: DiscoveryServiceProtocol
     private let sessionManager: SessionManagerProtocol
     private let webSocketClient: WebSocketClientProtocol
     private let logger: AppLogger
+
+    private var identityManager: MacIdentityManager?
+    private var pairingManager: PairingManager?
+    private var macServer: MacServer?
+    private var qrCountdownTask: Task<Void, Never>?
 
     public init(
         settings: SettingsStore? = nil,
@@ -71,10 +87,205 @@ public final class AppCoordinator {
         refreshLogs()
     }
 
+    public func startServerIfNeeded(preferredPort: UInt16 = 51443, identityLabel: String = "default") {
+        guard macServer == nil else { return }
+        do {
+            let identity = try MacIdentityManager(identityLabel: identityLabel, logger: logger)
+            let pairing = PairingManager(
+                identity: identity,
+                sessionManager: sessionManager,
+                logger: logger
+            ) { [weak self] approval in
+                Task { @MainActor [weak self] in
+                    self?.pendingPairingApproval = approval
+                    self?.refreshLogs()
+                }
+            }
+
+            let callbacks = MacServer.Callbacks(
+                onListenerReady: { [weak self] port in
+                    Task { @MainActor [weak self] in
+                        self?.serverPort = port
+                        self?.refreshLogs()
+                    }
+                },
+                onListenerFailed: { [weak self] error in
+                    Task { @MainActor [weak self] in
+                        self?.lastError = error
+                        self?.connectionState = .error(error)
+                        self?.refreshLogs()
+                    }
+                },
+                onClientStateChanged: { [weak self] state in
+                    Task { @MainActor [weak self] in
+                        guard let self else { return }
+                        if state == .disconnected && self.pairedDevice == nil {
+                            self.connectionState = .unpaired
+                        } else {
+                            self.connectionState = state
+                        }
+                        if state == .connected {
+                            self.lastSyncDate = Date()
+                            self.clearQRDisplay()
+                        }
+                        self.refreshLogs()
+                    }
+                },
+                onDeviceInfoUpdated: { [weak self] info in
+                    Task { @MainActor [weak self] in
+                        guard let self else { return }
+                        if let existing = self.pairedDevice {
+                            let updated = PairedDeviceRecord(
+                                deviceId: existing.deviceId,
+                                displayName: info.deviceName,
+                                model: info.model,
+                                manufacturer: info.manufacturer,
+                                osVersion: info.osVersion,
+                                certFingerprint: existing.certFingerprint,
+                                publicKeyBase64: existing.publicKeyBase64,
+                                pairedAt: existing.pairedAt,
+                                lastSeenAt: Date()
+                            )
+                            try? self.sessionManager.savePairedDevice(updated)
+                            self.pairedDevice = updated
+                        }
+                        self.lastSyncDate = Date()
+                        self.refreshLogs()
+                    }
+                },
+                onHeartbeatRTT: { [weak self] rtt in
+                    Task { @MainActor [weak self] in
+                        self?.lastHeartbeatRTTMs = rtt
+                        self?.lastSyncDate = Date()
+                    }
+                },
+                onPeerRevoked: { [weak self] in
+                    Task { @MainActor [weak self] in
+                        guard let self else { return }
+                        self.pairedDevice = nil
+                        self.connectionState = .revoked
+                        self.lastHeartbeatRTTMs = nil
+                        self.refreshLogs()
+                    }
+                }
+            )
+
+            let server = MacServer(
+                identity: identity,
+                pairingManager: pairing,
+                sessionManager: sessionManager,
+                logger: logger,
+                callbacks: callbacks
+            )
+            try server.start(preferredPort: preferredPort, advertiseBonjour: true)
+
+            self.identityManager = identity
+            self.pairingManager = pairing
+            self.macServer = server
+
+            if settings.autoDiscoveryEnabled {
+                startDiscovery()
+            }
+        } catch let error as MacConnectError {
+            lastError = error
+            connectionState = .error(error)
+        } catch {
+            let wrapped = MacConnectError.connectionFailed(reason: error.localizedDescription)
+            lastError = wrapped
+            connectionState = .error(wrapped)
+        }
+        refreshLogs()
+    }
+
+    public func generatePairingQR() {
+        startServerIfNeeded()
+        guard let pairingManager, let port = serverPort ?? macServer?.currentPort() else {
+            lastError = .connectionFailed(reason: "TLS pairing server is still starting. Try again in a moment.")
+            return
+        }
+
+        Task {
+            do {
+                let payload = try await pairingManager.generateQRPayload(port: port)
+                let jsonData = try JSONEncoder().encode(payload)
+                let jsonText = String(data: jsonData, encoding: .utf8)
+                let image = PairingManager.generateQRImage(from: payload)
+
+                await MainActor.run {
+                    self.activeQRPayload = payload
+                    self.activeQRImage = image
+                    self.activeQRJSONString = jsonText
+                    self.qrSecondsRemaining = 120
+                    self.startQRCountdown(expiresAtMs: payload.expiresAtMs)
+                    self.refreshLogs()
+                }
+            } catch {
+                await MainActor.run {
+                    self.lastError = .connectionFailed(reason: error.localizedDescription)
+                }
+            }
+        }
+    }
+
+    public func clearQRDisplay() {
+        qrCountdownTask?.cancel()
+        qrCountdownTask = nil
+        activeQRPayload = nil
+        activeQRImage = nil
+        activeQRJSONString = nil
+        qrSecondsRemaining = 0
+    }
+
+    public func resolvePendingPairing(approved: Bool) {
+        guard let pending = pendingPairingApproval, let pairingManager else { return }
+        Task {
+            await pairingManager.resolvePendingApproval(approvalId: pending.id, approved: approved)
+            await MainActor.run {
+                if approved, let record = try? self.sessionManager.loadPairedDevice() {
+                    self.pairedDevice = record
+                    self.connectionState = .disconnected
+                    self.clearQRDisplay()
+                }
+                self.pendingPairingApproval = nil
+                self.refreshLogs()
+            }
+        }
+    }
+
+    public func disconnectSession() {
+        macServer?.disconnectClient()
+        webSocketClient.disconnect()
+        if pairedDevice != nil {
+            connectionState = .disconnected
+        } else {
+            connectionState = .unpaired
+        }
+        lastHeartbeatRTTMs = nil
+        refreshLogs()
+    }
+
+    private func startQRCountdown(expiresAtMs: Int64) {
+        qrCountdownTask?.cancel()
+        qrCountdownTask = Task { [weak self] in
+            while !Task.isCancelled {
+                let nowMs = Int64(Date().timeIntervalSince1970 * 1000)
+                let remaining = max(0, Int((expiresAtMs - nowMs) / 1000))
+                await MainActor.run {
+                    self?.qrSecondsRemaining = remaining
+                    if remaining == 0 {
+                        self?.clearQRDisplay()
+                    }
+                }
+                if remaining == 0 { break }
+                try? await Task.sleep(for: .seconds(1))
+            }
+        }
+    }
+
     public func startDiscovery() {
         lastError = nil
         discoveryState = .browsing
-        if pairedDevice != nil {
+        if pairedDevice != nil && !connectionState.isConnected {
             connectionState = .discovering
         }
         logger.log(.info, category: "Coordinator", "Starting Bonjour discovery for _macconnect._tcp")
@@ -120,11 +331,13 @@ public final class AppCoordinator {
     }
 
     public func revokePairedDevice() {
+        macServer?.disconnectClient()
         webSocketClient.disconnect()
         do {
             try sessionManager.revokePairedDevice()
             pairedDevice = nil
             connectionState = .revoked
+            lastHeartbeatRTTMs = nil
             lastError = nil
         } catch let error as MacConnectError {
             lastError = error
@@ -170,7 +383,16 @@ public final class AppCoordinator {
                 id: "discovery",
                 title: "Bonjour Wi-Fi Discovery",
                 symbolName: "wifi",
-                statusText: isDiscovering ? "Browsing _macconnect._tcp" : "Ready (Idle)",
+                statusText: serverPort != nil
+                    ? "TLS Server Port \(serverPort!) • \(isDiscovering ? "Browsing" : "Advertising")"
+                    : (isDiscovering ? "Browsing _macconnect._tcp" : "Ready (Idle)"),
+                isAvailableNow: true
+            ),
+            FeatureIndicator(
+                id: "pairing",
+                title: "TLS 1.3 QR Pairing",
+                symbolName: "qrcode",
+                statusText: pairedDevice != nil ? "Paired (\(pairedDevice!.model))" : "Ready to Pair",
                 isAvailableNow: true
             ),
             FeatureIndicator(
@@ -186,28 +408,21 @@ public final class AppCoordinator {
                 id: "notifications",
                 title: "Notification Sync",
                 symbolName: "bell.badge",
-                statusText: "Requires Paired Phone (Phase 6)",
+                statusText: "Phase 6",
                 isAvailableNow: false
             ),
             FeatureIndicator(
                 id: "files",
                 title: "SAF Files & Photos",
                 symbolName: "folder",
-                statusText: "Requires Paired Phone (Phase 8)",
+                statusText: "Phase 8",
                 isAvailableNow: false
             ),
             FeatureIndicator(
                 id: "calls",
                 title: "Call Alerts (L1/L2)",
                 symbolName: "phone",
-                statusText: "Alerts in Phase 11 (Audio N/A)",
-                isAvailableNow: false
-            ),
-            FeatureIndicator(
-                id: "clipboard",
-                title: "Clipboard Sync",
-                symbolName: "doc.on.clipboard",
-                statusText: "Opt-in Sync in Phase 12",
+                statusText: "Phase 11 (Audio N/A)",
                 isAvailableNow: false
             ),
         ]

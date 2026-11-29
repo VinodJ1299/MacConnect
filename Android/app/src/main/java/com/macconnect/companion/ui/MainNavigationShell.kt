@@ -26,12 +26,14 @@ import androidx.compose.ui.Modifier
 import androidx.compose.ui.text.font.FontFamily
 import androidx.compose.ui.unit.dp
 import com.macconnect.companion.networking.DiscoveryState
+import com.macconnect.companion.networking.SessionConnectionState
 
 @OptIn(ExperimentalMaterial3Api::class)
 @Composable
 fun MainNavigationShell(
     state: MacConnectAppState,
     onRequestPostNotifications: () -> Unit,
+    onRequestCameraPermission: () -> Unit,
     onOpenBatterySettings: () -> Unit,
 ) {
     Scaffold(
@@ -78,11 +80,12 @@ fun MainNavigationShell(
             }
 
             when (state.selectedDestination) {
-                CompanionDestination.STATUS -> StatusTab(state)
+                CompanionDestination.STATUS -> StatusTab(state, onRequestCameraPermission)
                 CompanionDestination.DISCOVER -> DiscoverTab(state)
                 CompanionDestination.PERMISSIONS -> PermissionsOnboardingScreen(
                     rationales = state.rationales,
                     onRequestPostNotifications = onRequestPostNotifications,
+                    onRequestCameraPermission = onRequestCameraPermission,
                     onOpenBatterySettings = onOpenBatterySettings,
                 )
                 CompanionDestination.DIAGNOSTICS -> DiagnosticsTab(state)
@@ -92,25 +95,78 @@ fun MainNavigationShell(
 }
 
 @Composable
-private fun StatusTab(state: MacConnectAppState) {
+private fun StatusTab(
+    state: MacConnectAppState,
+    onRequestCameraPermission: () -> Unit,
+) {
     val profile = state.deviceProfile
+    val trust = state.pairedTrust
     LazyColumn(
         modifier = Modifier.fillMaxSize().padding(16.dp),
         verticalArrangement = Arrangement.spacedBy(12.dp),
     ) {
+        if (state.showQrPairing) {
+            item {
+                QrPairingCard(
+                    cameraGranted = state.cameraGranted,
+                    isPairingBusy = state.isPairingBusy,
+                    onRequestCameraPermission = onRequestCameraPermission,
+                    onQrPayloadDetected = state::startQrPairing,
+                    onCancel = { state.showQrPairing = false },
+                )
+            }
+        }
+
         item {
             Card(modifier = Modifier.fillMaxWidth()) {
-                Column(modifier = Modifier.padding(16.dp)) {
-                    Text("Connection Status: Not Paired", style = MaterialTheme.typography.titleMedium)
-                    Spacer(modifier = Modifier.height(4.dp))
+                Column(modifier = Modifier.padding(16.dp), verticalArrangement = Arrangement.spacedBy(8.dp)) {
                     Text(
-                        "QR pairing and TLS 1.3 handshake are scheduled for Phase 5.",
-                        style = MaterialTheme.typography.bodySmall,
-                        color = MaterialTheme.colorScheme.onSurfaceVariant,
+                        text = "Session: ${connectionLabel(state.connectionState)}",
+                        style = MaterialTheme.typography.titleMedium,
                     )
+
+                    if (trust == null) {
+                        Text(
+                            "Not paired with any Mac. Tap Pair with Mac and scan the QR code shown on MacConnect.",
+                            style = MaterialTheme.typography.bodySmall,
+                            color = MaterialTheme.colorScheme.onSurfaceVariant,
+                        )
+                        Button(onClick = { state.showQrPairing = true }) {
+                            Text("Pair with Mac (QR)")
+                        }
+                    } else {
+                        Text("Paired Mac: ${trust.macDisplayName}")
+                        Text("Endpoint: ${trust.macHost}:${trust.macPort}", fontFamily = FontFamily.Monospace)
+                        Text("Mac ID: ${trust.macDeviceId.take(16)}…", fontFamily = FontFamily.Monospace)
+
+                        if (state.connectionState is SessionConnectionState.Connected) {
+                            val rtt = (state.connectionState as SessionConnectionState.Connected).rttMs
+                            Text("Heartbeat RTT: ${rtt?.let { "$it ms" } ?: "Measuring…"}")
+                        }
+
+                        Row(horizontalArrangement = Arrangement.spacedBy(8.dp)) {
+                            if (state.connectionState is SessionConnectionState.Connected ||
+                                state.connectionState is SessionConnectionState.ConnectingTls ||
+                                state.connectionState is SessionConnectionState.Authenticating ||
+                                state.connectionState is SessionConnectionState.Reconnecting
+                            ) {
+                                OutlinedButton(onClick = state::disconnectSession) {
+                                    Text("Disconnect")
+                                }
+                            } else {
+                                Button(onClick = state::connectToPairedMac) {
+                                    Text("Connect")
+                                }
+                            }
+                            OutlinedButton(onClick = state::revokePairedMac) {
+                                Text("Revoke Trust")
+                            }
+                        }
+                    }
                 }
             }
         }
+
         item {
             Card(modifier = Modifier.fillMaxWidth()) {
                 Column(modifier = Modifier.padding(16.dp), verticalArrangement = Arrangement.spacedBy(4.dp)) {
@@ -125,6 +181,7 @@ private fun StatusTab(state: MacConnectAppState) {
                 }
             }
         }
+
         item {
             Card(modifier = Modifier.fillMaxWidth()) {
                 Column(modifier = Modifier.padding(16.dp)) {
@@ -227,4 +284,15 @@ private fun discoveryLabel(state: DiscoveryState): String = when (state) {
     DiscoveryState.Browsing -> "Scanning local Wi-Fi…"
     is DiscoveryState.WifiUnavailable -> "Wi-Fi Unavailable"
     is DiscoveryState.Failed -> "Failed: ${state.reason}"
+}
+
+private fun connectionLabel(state: SessionConnectionState): String = when (state) {
+    SessionConnectionState.Unpaired -> "Not Paired"
+    SessionConnectionState.Disconnected -> "Disconnected"
+    SessionConnectionState.ConnectingTls -> "Establishing TLS 1.3…"
+    SessionConnectionState.Authenticating -> "Authenticating…"
+    is SessionConnectionState.Connected -> "Connected"
+    is SessionConnectionState.Reconnecting -> "Reconnecting (Attempt ${state.attempt}, ${state.nextRetrySeconds}s)…"
+    SessionConnectionState.Revoked -> "Revoked"
+    is SessionConnectionState.Error -> "Error: ${state.message}"
 }

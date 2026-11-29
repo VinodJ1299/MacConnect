@@ -25,6 +25,7 @@ import com.macconnect.companion.pairing.PermissionRationaleItem
 fun PermissionsOnboardingScreen(
     rationales: List<PermissionRationaleItem>,
     onRequestPostNotifications: () -> Unit,
+    onRequestCameraPermission: () -> Unit,
     onOpenBatterySettings: () -> Unit,
     modifier: Modifier = Modifier,
 ) {
@@ -51,7 +52,7 @@ fun PermissionsOnboardingScreen(
                         modifier = Modifier.fillMaxWidth(),
                         horizontalArrangement = Arrangement.SpaceBetween,
                     ) {
-                        Text(item.title, style = MaterialTheme.typography.titleMedium)
+                        Text(item.title, style = MaterialTheme.typography.titleMedium, modifier = Modifier.weight(1f))
                         Text(
                             text = if (item.isGranted) "Granted" else item.phaseNote,
                             style = MaterialTheme.typography.labelMedium,
@@ -70,10 +71,15 @@ fun PermissionsOnboardingScreen(
                         Button(onClick = onRequestPostNotifications) {
                             Text("Allow Companion Notification")
                         }
+                    } else if (item.category == PermissionCategory.CAMERA_QR_PAIRING && !item.isGranted) {
+                        Spacer(modifier = Modifier.height(10.dp))
+                        Button(onClick = onRequestCameraPermission) {
+                            Text("Allow Camera for QR Pairing")
+                        }
                     } else if (item.category == PermissionCategory.BATTERY_OPTIMIZATION && !item.isGranted) {
                         Spacer(modifier = Modifier.height(10.dp))
                         OutlinedButton(onClick = onOpenBatterySettings) {
-                            Text("Open Battery Optimization Settings")
+                            Text("Open App Battery Settings")
                         }
                     }
                 }
