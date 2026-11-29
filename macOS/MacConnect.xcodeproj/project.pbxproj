@@ -1,0 +1,437 @@
+// !$*UTF8*$!
+{
+	archiveVersion = 1;
+	classes = {
+	};
+	objectVersion = 56;
+	objects = {
+
+/* Begin PBXBuildFile section */
+		100000010000000000000001 /* MacConnectApp.swift in Sources */ = {isa = PBXBuildFile; fileRef = 200000010000000000000001 /* MacConnectApp.swift */; };
+		100000010000000000000002 /* AppDelegate.swift in Sources */ = {isa = PBXBuildFile; fileRef = 200000010000000000000002 /* AppDelegate.swift */; };
+		100000010000000000000003 /* NavigationSection.swift in Sources */ = {isa = PBXBuildFile; fileRef = 200000010000000000000003 /* NavigationSection.swift */; };
+		100000010000000000000004 /* RootSplitView.swift in Sources */ = {isa = PBXBuildFile; fileRef = 200000010000000000000004 /* RootSplitView.swift */; };
+		100000010000000000000005 /* DashboardView.swift in Sources */ = {isa = PBXBuildFile; fileRef = 200000010000000000000005 /* DashboardView.swift */; };
+		100000010000000000000006 /* SectionShellViews.swift in Sources */ = {isa = PBXBuildFile; fileRef = 200000010000000000000006 /* SectionShellViews.swift */; };
+		100000010000000000000007 /* AppCoordinator.swift in Sources */ = {isa = PBXBuildFile; fileRef = 200000010000000000000007 /* AppCoordinator.swift */; };
+		100000010000000000000008 /* MacConnectError.swift in Sources */ = {isa = PBXBuildFile; fileRef = 200000010000000000000008 /* MacConnectError.swift */; };
+		100000010000000000000009 /* AppLogger.swift in Sources */ = {isa = PBXBuildFile; fileRef = 200000010000000000000009 /* AppLogger.swift */; };
+		10000001000000000000000A /* SettingsStore.swift in Sources */ = {isa = PBXBuildFile; fileRef = 20000001000000000000000A /* SettingsStore.swift */; };
+		10000001000000000000000B /* KeychainStore.swift in Sources */ = {isa = PBXBuildFile; fileRef = 20000001000000000000000B /* KeychainStore.swift */; };
+		10000001000000000000000C /* TLSConfiguration.swift in Sources */ = {isa = PBXBuildFile; fileRef = 20000001000000000000000C /* TLSConfiguration.swift */; };
+		10000001000000000000000D /* ProtocolEnvelope.swift in Sources */ = {isa = PBXBuildFile; fileRef = 20000001000000000000000D /* ProtocolEnvelope.swift */; };
+		10000001000000000000000E /* DiscoveryService.swift in Sources */ = {isa = PBXBuildFile; fileRef = 20000001000000000000000E /* DiscoveryService.swift */; };
+		10000001000000000000000F /* WebSocketClient.swift in Sources */ = {isa = PBXBuildFile; fileRef = 20000001000000000000000F /* WebSocketClient.swift */; };
+		100000010000000000000010 /* SessionManager.swift in Sources */ = {isa = PBXBuildFile; fileRef = 200000010000000000000010 /* SessionManager.swift */; };
+		100000010000000000000021 /* ProtocolEnvelopeTests.swift in Sources */ = {isa = PBXBuildFile; fileRef = 200000010000000000000021 /* ProtocolEnvelopeTests.swift */; };
+		100000010000000000000022 /* SessionAndCoordinatorTests.swift in Sources */ = {isa = PBXBuildFile; fileRef = 200000010000000000000022 /* SessionAndCoordinatorTests.swift */; };
+/* End PBXBuildFile section */
+
+/* Begin PBXContainerItemProxy section */
+		300000010000000000000001 /* PBXContainerItemProxy */ = {
+			isa = PBXContainerItemProxy;
+			containerPortal = 000000010000000000000001 /* Project object */;
+			proxyType = 1;
+			remoteGlobalIDString = 400000010000000000000001;
+			remoteInfo = MacConnect;
+		};
+/* End PBXContainerItemProxy section */
+
+/* Begin PBXFileReference section */
+		200000010000000000000001 /* MacConnectApp.swift */ = {isa = PBXFileReference; lastKnownFileType = sourcecode.swift; path = MacConnectApp.swift; sourceTree = "<group>"; };
+		200000010000000000000002 /* AppDelegate.swift */ = {isa = PBXFileReference; lastKnownFileType = sourcecode.swift; path = AppDelegate.swift; sourceTree = "<group>"; };
+		200000010000000000000003 /* NavigationSection.swift */ = {isa = PBXFileReference; lastKnownFileType = sourcecode.swift; path = NavigationSection.swift; sourceTree = "<group>"; };
+		200000010000000000000004 /* RootSplitView.swift */ = {isa = PBXFileReference; lastKnownFileType = sourcecode.swift; path = RootSplitView.swift; sourceTree = "<group>"; };
+		200000010000000000000005 /* DashboardView.swift */ = {isa = PBXFileReference; lastKnownFileType = sourcecode.swift; path = DashboardView.swift; sourceTree = "<group>"; };
+		200000010000000000000006 /* SectionShellViews.swift */ = {isa = PBXFileReference; lastKnownFileType = sourcecode.swift; path = SectionShellViews.swift; sourceTree = "<group>"; };
+		200000010000000000000007 /* AppCoordinator.swift */ = {isa = PBXFileReference; lastKnownFileType = sourcecode.swift; path = AppCoordinator.swift; sourceTree = "<group>"; };
+		200000010000000000000008 /* MacConnectError.swift */ = {isa = PBXFileReference; lastKnownFileType = sourcecode.swift; path = MacConnectError.swift; sourceTree = "<group>"; };
+		200000010000000000000009 /* AppLogger.swift */ = {isa = PBXFileReference; lastKnownFileType = sourcecode.swift; path = AppLogger.swift; sourceTree = "<group>"; };
+		20000001000000000000000A /* SettingsStore.swift */ = {isa = PBXFileReference; lastKnownFileType = sourcecode.swift; path = SettingsStore.swift; sourceTree = "<group>"; };
+		20000001000000000000000B /* KeychainStore.swift */ = {isa = PBXFileReference; lastKnownFileType = sourcecode.swift; path = KeychainStore.swift; sourceTree = "<group>"; };
+		20000001000000000000000C /* TLSConfiguration.swift */ = {isa = PBXFileReference; lastKnownFileType = sourcecode.swift; path = TLSConfiguration.swift; sourceTree = "<group>"; };
+		20000001000000000000000D /* ProtocolEnvelope.swift */ = {isa = PBXFileReference; lastKnownFileType = sourcecode.swift; path = ProtocolEnvelope.swift; sourceTree = "<group>"; };
+		20000001000000000000000E /* DiscoveryService.swift */ = {isa = PBXFileReference; lastKnownFileType = sourcecode.swift; path = DiscoveryService.swift; sourceTree = "<group>"; };
+		20000001000000000000000F /* WebSocketClient.swift */ = {isa = PBXFileReference; lastKnownFileType = sourcecode.swift; path = WebSocketClient.swift; sourceTree = "<group>"; };
+		200000010000000000000010 /* SessionManager.swift */ = {isa = PBXFileReference; lastKnownFileType = sourcecode.swift; path = SessionManager.swift; sourceTree = "<group>"; };
+		200000010000000000000011 /* Info.plist */ = {isa = PBXFileReference; lastKnownFileType = text.plist.xml; path = Info.plist; sourceTree = "<group>"; };
+		200000010000000000000012 /* MacConnect.entitlements */ = {isa = PBXFileReference; lastKnownFileType = text.plist.entitlements; path = MacConnect.entitlements; sourceTree = "<group>"; };
+		200000010000000000000021 /* ProtocolEnvelopeTests.swift */ = {isa = PBXFileReference; lastKnownFileType = sourcecode.swift; path = ProtocolEnvelopeTests.swift; sourceTree = "<group>"; };
+		200000010000000000000022 /* SessionAndCoordinatorTests.swift */ = {isa = PBXFileReference; lastKnownFileType = sourcecode.swift; path = SessionAndCoordinatorTests.swift; sourceTree = "<group>"; };
+		2000000100000000000000F1 /* MacConnect.app */ = {isa = PBXFileReference; explicitFileType = wrapper.application; includeInIndex = 0; path = MacConnect.app; sourceTree = BUILT_PRODUCTS_DIR; };
+		2000000100000000000000F2 /* MacConnectTests.xctest */ = {isa = PBXFileReference; explicitFileType = wrapper.cfbundle; includeInIndex = 0; path = MacConnectTests.xctest; sourceTree = BUILT_PRODUCTS_DIR; };
+/* End PBXFileReference section */
+
+/* Begin PBXFrameworksBuildPhase section */
+		500000010000000000000001 /* Frameworks */ = {
+			isa = PBXFrameworksBuildPhase;
+			buildActionMask = 2147483647;
+			files = (
+			);
+			runOnlyForDeploymentPostprocessing = 0;
+		};
+		500000010000000000000002 /* Frameworks */ = {
+			isa = PBXFrameworksBuildPhase;
+			buildActionMask = 2147483647;
+			files = (
+			);
+			runOnlyForDeploymentPostprocessing = 0;
+		};
+/* End PBXFrameworksBuildPhase section */
+
+/* Begin PBXGroup section */
+		600000010000000000000001 = {
+			isa = PBXGroup;
+			children = (
+				600000010000000000000002 /* MacConnect */,
+				60000001000000000000000B /* MacConnectTests */,
+				60000001000000000000000C /* Products */,
+			);
+			sourceTree = "<group>";
+		};
+		600000010000000000000002 /* MacConnect */ = {
+			isa = PBXGroup;
+			children = (
+				600000010000000000000003 /* App */,
+				600000010000000000000004 /* Views */,
+				600000010000000000000005 /* ViewModels */,
+				600000010000000000000006 /* Services */,
+				600000010000000000000007 /* Security */,
+				600000010000000000000008 /* Networking */,
+				600000010000000000000009 /* Device */,
+				60000001000000000000000A /* Resources */,
+			);
+			path = MacConnect;
+			sourceTree = "<group>";
+		};
+		600000010000000000000003 /* App */ = {
+			isa = PBXGroup;
+			children = (
+				200000010000000000000001 /* MacConnectApp.swift */,
+				200000010000000000000002 /* AppDelegate.swift */,
+				200000010000000000000003 /* NavigationSection.swift */,
+			);
+			path = App;
+			sourceTree = "<group>";
+		};
+		600000010000000000000004 /* Views */ = {
+			isa = PBXGroup;
+			children = (
+				200000010000000000000004 /* RootSplitView.swift */,
+				200000010000000000000005 /* DashboardView.swift */,
+				200000010000000000000006 /* SectionShellViews.swift */,
+			);
+			path = Views;
+			sourceTree = "<group>";
+		};
+		600000010000000000000005 /* ViewModels */ = {
+			isa = PBXGroup;
+			children = (
+				200000010000000000000007 /* AppCoordinator.swift */,
+			);
+			path = ViewModels;
+			sourceTree = "<group>";
+		};
+		600000010000000000000006 /* Services */ = {
+			isa = PBXGroup;
+			children = (
+				200000010000000000000008 /* MacConnectError.swift */,
+				200000010000000000000009 /* AppLogger.swift */,
+				20000001000000000000000A /* SettingsStore.swift */,
+			);
+			path = Services;
+			sourceTree = "<group>";
+		};
+		600000010000000000000007 /* Security */ = {
+			isa = PBXGroup;
+			children = (
+				20000001000000000000000B /* KeychainStore.swift */,
+				20000001000000000000000C /* TLSConfiguration.swift */,
+			);
+			path = Security;
+			sourceTree = "<group>";
+		};
+		600000010000000000000008 /* Networking */ = {
+			isa = PBXGroup;
+			children = (
+				20000001000000000000000D /* ProtocolEnvelope.swift */,
+				20000001000000000000000E /* DiscoveryService.swift */,
+				20000001000000000000000F /* WebSocketClient.swift */,
+			);
+			path = Networking;
+			sourceTree = "<group>";
+		};
+		600000010000000000000009 /* Device */ = {
+			isa = PBXGroup;
+			children = (
+				200000010000000000000010 /* SessionManager.swift */,
+			);
+			path = Device;
+			sourceTree = "<group>";
+		};
+		60000001000000000000000A /* Resources */ = {
+			isa = PBXGroup;
+			children = (
+				200000010000000000000011 /* Info.plist */,
+				200000010000000000000012 /* MacConnect.entitlements */,
+			);
+			path = Resources;
+			sourceTree = "<group>";
+		};
+		60000001000000000000000B /* MacConnectTests */ = {
+			isa = PBXGroup;
+			children = (
+				200000010000000000000021 /* ProtocolEnvelopeTests.swift */,
+				200000010000000000000022 /* SessionAndCoordinatorTests.swift */,
+			);
+			path = MacConnectTests;
+			sourceTree = "<group>";
+		};
+		60000001000000000000000C /* Products */ = {
+			isa = PBXGroup;
+			children = (
+				2000000100000000000000F1 /* MacConnect.app */,
+				2000000100000000000000F2 /* MacConnectTests.xctest */,
+			);
+			name = Products;
+			sourceTree = "<group>";
+		};
+/* End PBXGroup section */
+
+/* Begin PBXNativeTarget section */
+		400000010000000000000001 /* MacConnect */ = {
+			isa = PBXNativeTarget;
+			buildConfigurationList = 700000010000000000000002 /* Build configuration list for PBXNativeTarget "MacConnect" */;
+			buildPhases = (
+				800000010000000000000001 /* Sources */,
+				500000010000000000000001 /* Frameworks */,
+			);
+			buildRules = (
+			);
+			dependencies = (
+			);
+			name = MacConnect;
+			productName = MacConnect;
+			productReference = 2000000100000000000000F1 /* MacConnect.app */;
+			productType = "com.apple.product-type.application";
+		};
+		400000010000000000000002 /* MacConnectTests */ = {
+			isa = PBXNativeTarget;
+			buildConfigurationList = 700000010000000000000003 /* Build configuration list for PBXNativeTarget "MacConnectTests" */;
+			buildPhases = (
+				800000010000000000000002 /* Sources */,
+				500000010000000000000002 /* Frameworks */,
+			);
+			buildRules = (
+			);
+			dependencies = (
+				900000010000000000000001 /* PBXTargetDependency */,
+			);
+			name = MacConnectTests;
+			productName = MacConnectTests;
+			productReference = 2000000100000000000000F2 /* MacConnectTests.xctest */;
+			productType = "com.apple.product-type.bundle.unit-test";
+		};
+/* End PBXNativeTarget section */
+
+/* Begin PBXProject section */
+		000000010000000000000001 /* Project object */ = {
+			isa = PBXProject;
+			attributes = {
+				BuildIndependentTargetsInParallel = 1;
+				LastSwiftUpdateCheck = 2720;
+				LastUpgradeCheck = 2720;
+			};
+			buildConfigurationList = 700000010000000000000001 /* Build configuration list for PBXProject "MacConnect" */;
+			compatibilityVersion = "Xcode 14.0";
+			developmentRegion = en;
+			hasScannedForEncodings = 0;
+			knownRegions = (
+				en,
+				Base,
+			);
+			mainGroup = 600000010000000000000001;
+			productRefGroup = 60000001000000000000000C /* Products */;
+			projectDirPath = "";
+			projectRoot = "";
+			targets = (
+				400000010000000000000001 /* MacConnect */,
+				400000010000000000000002 /* MacConnectTests */,
+			);
+		};
+/* End PBXProject section */
+
+/* Begin PBXSourcesBuildPhase section */
+		800000010000000000000001 /* Sources */ = {
+			isa = PBXSourcesBuildPhase;
+			buildActionMask = 2147483647;
+			files = (
+				100000010000000000000001 /* MacConnectApp.swift in Sources */,
+				100000010000000000000002 /* AppDelegate.swift in Sources */,
+				100000010000000000000003 /* NavigationSection.swift in Sources */,
+				100000010000000000000004 /* RootSplitView.swift in Sources */,
+				100000010000000000000005 /* DashboardView.swift in Sources */,
+				100000010000000000000006 /* SectionShellViews.swift in Sources */,
+				100000010000000000000007 /* AppCoordinator.swift in Sources */,
+				100000010000000000000008 /* MacConnectError.swift in Sources */,
+				100000010000000000000009 /* AppLogger.swift in Sources */,
+				10000001000000000000000A /* SettingsStore.swift in Sources */,
+				10000001000000000000000B /* KeychainStore.swift in Sources */,
+				10000001000000000000000C /* TLSConfiguration.swift in Sources */,
+				10000001000000000000000D /* ProtocolEnvelope.swift in Sources */,
+				10000001000000000000000E /* DiscoveryService.swift in Sources */,
+				10000001000000000000000F /* WebSocketClient.swift in Sources */,
+				100000010000000000000010 /* SessionManager.swift in Sources */,
+			);
+			runOnlyForDeploymentPostprocessing = 0;
+		};
+		800000010000000000000002 /* Sources */ = {
+			isa = PBXSourcesBuildPhase;
+			buildActionMask = 2147483647;
+			files = (
+				100000010000000000000021 /* ProtocolEnvelopeTests.swift in Sources */,
+				100000010000000000000022 /* SessionAndCoordinatorTests.swift in Sources */,
+			);
+			runOnlyForDeploymentPostprocessing = 0;
+		};
+/* End PBXSourcesBuildPhase section */
+
+/* Begin PBXTargetDependency section */
+		900000010000000000000001 /* PBXTargetDependency */ = {
+			isa = PBXTargetDependency;
+			target = 400000010000000000000001 /* MacConnect */;
+			targetProxy = 300000010000000000000001 /* PBXContainerItemProxy */;
+		};
+/* End PBXTargetDependency section */
+
+/* Begin XCBuildConfiguration section */
+		A00000010000000000000001 /* Debug */ = {
+			isa = XCBuildConfiguration;
+			buildSettings = {
+				ALWAYS_SEARCH_USER_PATHS = NO;
+				CLANG_ENABLE_MODULES = YES;
+				CODE_SIGN_IDENTITY = "-";
+				CODE_SIGN_STYLE = Manual;
+				CURRENT_PROJECT_VERSION = 1;
+				ENABLE_TESTABILITY = YES;
+				MACOSX_DEPLOYMENT_TARGET = 15.0;
+				MARKETING_VERSION = 1.0.0;
+				ONLY_ACTIVE_ARCH = YES;
+				SDKROOT = macosx;
+				SWIFT_STRICT_CONCURRENCY = complete;
+				SWIFT_VERSION = 6.0;
+			};
+			name = Debug;
+		};
+		A00000010000000000000002 /* Release */ = {
+			isa = XCBuildConfiguration;
+			buildSettings = {
+				ALWAYS_SEARCH_USER_PATHS = NO;
+				CLANG_ENABLE_MODULES = YES;
+				CODE_SIGN_IDENTITY = "-";
+				CODE_SIGN_STYLE = Manual;
+				CURRENT_PROJECT_VERSION = 1;
+				ENABLE_TESTABILITY = YES;
+				MACOSX_DEPLOYMENT_TARGET = 15.0;
+				MARKETING_VERSION = 1.0.0;
+				SDKROOT = macosx;
+				SWIFT_STRICT_CONCURRENCY = complete;
+				SWIFT_VERSION = 6.0;
+			};
+			name = Release;
+		};
+		A00000010000000000000003 /* Debug */ = {
+			isa = XCBuildConfiguration;
+			buildSettings = {
+				CODE_SIGN_ENTITLEMENTS = MacConnect/Resources/MacConnect.entitlements;
+				CODE_SIGN_IDENTITY = "-";
+				COMBINE_HIDPI_IMAGES = YES;
+				ENABLE_APP_SANDBOX = NO;
+				GENERATE_INFOPLIST_FILE = NO;
+				INFOPLIST_FILE = MacConnect/Resources/Info.plist;
+				LD_RUNPATH_SEARCH_PATHS = (
+					"$(inherited)",
+					"@executable_path/../Frameworks",
+				);
+				PRODUCT_BUNDLE_IDENTIFIER = com.macconnect.macos;
+				PRODUCT_NAME = "$(TARGET_NAME)";
+			};
+			name = Debug;
+		};
+		A00000010000000000000004 /* Release */ = {
+			isa = XCBuildConfiguration;
+			buildSettings = {
+				CODE_SIGN_ENTITLEMENTS = MacConnect/Resources/MacConnect.entitlements;
+				CODE_SIGN_IDENTITY = "-";
+				COMBINE_HIDPI_IMAGES = YES;
+				ENABLE_APP_SANDBOX = NO;
+				GENERATE_INFOPLIST_FILE = NO;
+				INFOPLIST_FILE = MacConnect/Resources/Info.plist;
+				LD_RUNPATH_SEARCH_PATHS = (
+					"$(inherited)",
+					"@executable_path/../Frameworks",
+				);
+				PRODUCT_BUNDLE_IDENTIFIER = com.macconnect.macos;
+				PRODUCT_NAME = "$(TARGET_NAME)";
+			};
+			name = Release;
+		};
+		A00000010000000000000005 /* Debug */ = {
+			isa = XCBuildConfiguration;
+			buildSettings = {
+				BUNDLE_LOADER = "$(TEST_HOST)";
+				CODE_SIGN_IDENTITY = "-";
+				GENERATE_INFOPLIST_FILE = YES;
+				PRODUCT_BUNDLE_IDENTIFIER = com.macconnect.macos.tests;
+				PRODUCT_NAME = "$(TARGET_NAME)";
+				TEST_HOST = "$(BUILT_PRODUCTS_DIR)/MacConnect.app/Contents/MacOS/MacConnect";
+			};
+			name = Debug;
+		};
+		A00000010000000000000006 /* Release */ = {
+			isa = XCBuildConfiguration;
+			buildSettings = {
+				BUNDLE_LOADER = "$(TEST_HOST)";
+				CODE_SIGN_IDENTITY = "-";
+				GENERATE_INFOPLIST_FILE = YES;
+				PRODUCT_BUNDLE_IDENTIFIER = com.macconnect.macos.tests;
+				PRODUCT_NAME = "$(TARGET_NAME)";
+				TEST_HOST = "$(BUILT_PRODUCTS_DIR)/MacConnect.app/Contents/MacOS/MacConnect";
+			};
+			name = Release;
+		};
+/* End XCBuildConfiguration section */
+
+/* Begin XCConfigurationList section */
+		700000010000000000000001 /* Build configuration list for PBXProject "MacConnect" */ = {
+			isa = XCConfigurationList;
+			buildConfigurations = (
+				A00000010000000000000001 /* Debug */,
+				A00000010000000000000002 /* Release */,
+			);
+			defaultConfigurationIsVisible = 0;
+			defaultConfigurationName = Release;
+		};
+		700000010000000000000002 /* Build configuration list for PBXNativeTarget "MacConnect" */ = {
+			isa = XCConfigurationList;
+			buildConfigurations = (
+				A00000010000000000000003 /* Debug */,
+				A00000010000000000000004 /* Release */,
+			);
+			defaultConfigurationIsVisible = 0;
+			defaultConfigurationName = Release;
+		};
+		700000010000000000000003 /* Build configuration list for PBXNativeTarget "MacConnectTests" */ = {
+			isa = XCConfigurationList;
+			buildConfigurations = (
+				A00000010000000000000005 /* Debug */,
+				A00000010000000000000006 /* Release */,
+			);
+			defaultConfigurationIsVisible = 0;
+			defaultConfigurationName = Release;
+		};
+/* End XCConfigurationList section */
+
+	};
+	rootObject = 000000010000000000000001 /* Project object */;
+}
