@@ -19,6 +19,7 @@ import androidx.compose.material3.NavigationBar
 import androidx.compose.material3.NavigationBarItem
 import androidx.compose.material3.OutlinedButton
 import androidx.compose.material3.Scaffold
+import androidx.compose.material3.Switch
 import androidx.compose.material3.Text
 import androidx.compose.material3.TextButton
 import androidx.compose.runtime.Composable
@@ -34,6 +35,7 @@ fun MainNavigationShell(
     state: MacConnectAppState,
     onRequestPostNotifications: () -> Unit,
     onRequestCameraPermission: () -> Unit,
+    onOpenNotificationListenerSettings: () -> Unit,
     onOpenBatterySettings: () -> Unit,
 ) {
     Scaffold(
@@ -80,12 +82,13 @@ fun MainNavigationShell(
             }
 
             when (state.selectedDestination) {
-                CompanionDestination.STATUS -> StatusTab(state, onRequestCameraPermission)
+                CompanionDestination.STATUS -> StatusTab(state, onRequestCameraPermission, onOpenNotificationListenerSettings)
                 CompanionDestination.DISCOVER -> DiscoverTab(state)
                 CompanionDestination.PERMISSIONS -> PermissionsOnboardingScreen(
                     rationales = state.rationales,
                     onRequestPostNotifications = onRequestPostNotifications,
                     onRequestCameraPermission = onRequestCameraPermission,
+                    onOpenNotificationListenerSettings = onOpenNotificationListenerSettings,
                     onOpenBatterySettings = onOpenBatterySettings,
                 )
                 CompanionDestination.DIAGNOSTICS -> DiagnosticsTab(state)
@@ -98,6 +101,7 @@ fun MainNavigationShell(
 private fun StatusTab(
     state: MacConnectAppState,
     onRequestCameraPermission: () -> Unit,
+    onOpenNotificationListenerSettings: () -> Unit,
 ) {
     val profile = state.deviceProfile
     val trust = state.pairedTrust
@@ -178,6 +182,52 @@ private fun StatusTab(
                         fontFamily = FontFamily.Monospace,
                     )
                     Text("Android 15+ OTP Redaction Active: ${profile.appliesAndroid15OtpRedaction}")
+                }
+            }
+        }
+
+        item {
+            Card(modifier = Modifier.fillMaxWidth()) {
+                Column(modifier = Modifier.padding(16.dp), verticalArrangement = Arrangement.spacedBy(8.dp)) {
+                    Text("Notification Synchronization (Phase 6)", style = MaterialTheme.typography.titleMedium)
+                    Text(
+                        text = if (state.notificationListenerGranted) {
+                            "Notification Access: Granted • Forwarded this session: ${state.forwardedNotificationCount}"
+                        } else {
+                            "Notification Access: Not Granted"
+                        },
+                        style = MaterialTheme.typography.bodySmall,
+                        color = MaterialTheme.colorScheme.onSurfaceVariant,
+                    )
+                    if (!state.notificationListenerGranted) {
+                        Button(onClick = onOpenNotificationListenerSettings) {
+                            Text("Enable Notification Access")
+                        }
+                    } else {
+                        Row(
+                            modifier = Modifier.fillMaxWidth(),
+                            horizontalArrangement = Arrangement.SpaceBetween,
+                        ) {
+                            Text("Forward notifications to Mac", modifier = Modifier.weight(1f))
+                            Switch(
+                                checked = state.notificationPolicy.syncEnabled,
+                                onCheckedChange = state::setNotificationSyncEnabled,
+                            )
+                        }
+                        Row(
+                            modifier = Modifier.fillMaxWidth(),
+                            horizontalArrangement = Arrangement.SpaceBetween,
+                        ) {
+                            Text("Mask notification text (privacy)", modifier = Modifier.weight(1f))
+                            Switch(
+                                checked = state.notificationPolicy.maskSensitiveContent,
+                                onCheckedChange = state::setMaskSensitiveNotifications,
+                            )
+                        }
+                        OutlinedButton(onClick = onOpenNotificationListenerSettings) {
+                            Text("Revoke / Manage Notification Access")
+                        }
+                    }
                 }
             }
         }

@@ -19,6 +19,8 @@ public final class MacServer: @unchecked Sendable {
         public let onDeviceInfoUpdated: @Sendable (DeviceInfoPayload) -> Void
         public let onHeartbeatRTT: @Sendable (Int) -> Void
         public let onPeerRevoked: @Sendable () -> Void
+        public let onNotificationPosted: @Sendable (NotificationPostedPayload) -> Void
+        public let onNotificationRemoved: @Sendable (NotificationRemovedPayload) -> Void
 
         public init(
             onListenerReady: @escaping @Sendable (UInt16) -> Void,
@@ -26,7 +28,9 @@ public final class MacServer: @unchecked Sendable {
             onClientStateChanged: @escaping @Sendable (ConnectionState) -> Void,
             onDeviceInfoUpdated: @escaping @Sendable (DeviceInfoPayload) -> Void,
             onHeartbeatRTT: @escaping @Sendable (Int) -> Void,
-            onPeerRevoked: @escaping @Sendable () -> Void
+            onPeerRevoked: @escaping @Sendable () -> Void,
+            onNotificationPosted: @escaping @Sendable (NotificationPostedPayload) -> Void = { _ in },
+            onNotificationRemoved: @escaping @Sendable (NotificationRemovedPayload) -> Void = { _ in }
         ) {
             self.onListenerReady = onListenerReady
             self.onListenerFailed = onListenerFailed
@@ -34,6 +38,8 @@ public final class MacServer: @unchecked Sendable {
             self.onDeviceInfoUpdated = onDeviceInfoUpdated
             self.onHeartbeatRTT = onHeartbeatRTT
             self.onPeerRevoked = onPeerRevoked
+            self.onNotificationPosted = onNotificationPosted
+            self.onNotificationRemoved = onNotificationRemoved
         }
     }
 
@@ -496,7 +502,7 @@ public final class MacServer: @unchecked Sendable {
             let ack = AuthAckPayload(
                 authenticated: true,
                 sessionId: UUID(),
-                grantedScopes: ["telemetry"]
+                grantedScopes: ["telemetry", "notifications"]
             )
             let ackEnv = ProtocolEnvelope(
                 type: .authAck,
@@ -542,9 +548,51 @@ public final class MacServer: @unchecked Sendable {
             if let infoEnv = try? JSONDecoder().decode(ProtocolEnvelope<DeviceInfoPayload>.self, from: data) {
                 callbacks.onDeviceInfoUpdated(infoEnv.payload)
             }
+        case .notificationPosted:
+            if let noteEnv = try? JSONDecoder().decode(ProtocolEnvelope<NotificationPostedPayload>.self, from: data) {
+                logger.log(
+                    .info,
+                    category: "Notifications",
+                    "Received notification.posted pkg=\(noteEnv.payload.packageName) redacted=\(noteEnv.payload.isSensitiveRedacted) actions=\(noteEnv.payload.actions.count)"
+                )
+                callbacks.onNotificationPosted(noteEnv.payload)
+            }
+        case .notificationRemoved:
+            if let remEnv = try? JSONDecoder().decode(ProtocolEnvelope<NotificationRemovedPayload>.self, from: data) {
+                logger.log(
+                    .info,
+                    category: "Notifications",
+                    "Received notification.removed pkg=\(remEnv.payload.packageName) reason=\(remEnv.payload.reason.rawValue)"
+                )
+                callbacks.onNotificationRemoved(remEnv.payload)
+            }
         default:
             break
         }
+        return true
+    }
+
+    /// Sends an authenticated protocol envelope over the active WebSocket connection.
+    @discardableResult
+    public func sendNotificationEnvelope<P: Codable & Sendable>(type: MessageType, payload: P) -> Bool {
+        lock.lock()
+        let connection = activeWebSocketConnection
+        lock.unlock()
+
+        guard let connection else {
+            return false
+        }
+
+        let envelope = ProtocolEnvelope(
+            type: type,
+            timestamp: Int64(Date().timeIntervalSince1970 * 1000),
+            deviceId: identity.macDeviceId,
+            payload: payload
+        )
+        guard let frame = Self.encodeEnvelopeFrame(envelope) else {
+            return false
+        }
+        connection.send(content: frame, completion: .contentProcessed { _ in })
         return true
     }
 
@@ -564,10 +612,9 @@ public final class MacServer: @unchecked Sendable {
 
     private func sendClose(on connection: NWConnection, code: UInt16, reason: String) {
         let frame = WebSocketFraming.encodeCloseFrame(code: code, reason: reason)
-        connection.send(content: frame, completion: .contentProcessed { _ in
-            connection.cancel()
+        connection.send(content: frame, completion: .contentProcessed { [weak self] _ in
+            self?.handleSocketClosed(connection)
         })
-        handleSocketClosed(connection)
     }
 
     private func handleSocketClosed(_ connection: NWConnection) {

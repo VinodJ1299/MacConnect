@@ -2,6 +2,7 @@ package com.macconnect.companion.networking
 
 import android.util.Base64
 import com.macconnect.companion.device.DeviceProfileSnapshot
+import com.macconnect.companion.notifications.NotificationSyncBridge
 import com.macconnect.companion.pairing.PairedMacTrust
 import com.macconnect.companion.pairing.PairingClient
 import com.macconnect.companion.security.AppLogger
@@ -42,13 +43,24 @@ class MacConnectWebSocketClient(
     private val pairingClient: PairingClient,
     private val onStateChanged: (SessionConnectionState) -> Unit,
     private val onTrustUpdated: (PairedMacTrust) -> Unit,
-) {
+) : NotificationSyncBridge.TransportDelegate {
     private val scheduler: ScheduledExecutorService = Executors.newSingleThreadScheduledExecutor()
     private val shouldStayConnected = AtomicBoolean(false)
+    private val sessionAuthenticated = AtomicBoolean(false)
     private val reconnectAttempt = AtomicInteger(0)
     private val pingSeq = AtomicInteger(0)
     private val missedPongs = AtomicInteger(0)
     private val lastPingSentMs = AtomicLong(0L)
+
+    override fun isAuthenticated(): Boolean = sessionAuthenticated.get() && activeSocket != null
+
+    override fun sendAuthenticatedJson(envelopeJson: JSONObject): Boolean {
+        val socket = activeSocket
+        if (!sessionAuthenticated.get() || socket == null) {
+            return false
+        }
+        return socket.send(envelopeJson.toString())
+    }
 
     @Volatile
     private var activeSocket: WebSocket? = null
@@ -88,6 +100,8 @@ class MacConnectWebSocketClient(
 
     fun disconnect() {
         shouldStayConnected.set(false)
+        sessionAuthenticated.set(false)
+        NotificationSyncBridge.unregisterTransport(this)
         cancelTimers()
         activeSocket?.close(1000, "User disconnected")
         activeSocket = null
@@ -95,6 +109,7 @@ class MacConnectWebSocketClient(
     }
 
     private fun openSocket(trust: PairedMacTrust, profile: DeviceProfileSnapshot) {
+        sessionAuthenticated.set(false)
         cancelTimers()
         activeSocket?.cancel()
         onStateChanged(SessionConnectionState.ConnectingTls)
@@ -139,6 +154,8 @@ class MacConnectWebSocketClient(
                 }
 
                 override fun onClosed(webSocket: WebSocket, code: Int, reason: String) {
+                    sessionAuthenticated.set(false)
+                    NotificationSyncBridge.unregisterTransport(this@MacConnectWebSocketClient)
                     cancelTimers()
                     if (shouldStayConnected.get()) {
                         scheduleReconnect()
@@ -148,6 +165,8 @@ class MacConnectWebSocketClient(
                 }
 
                 override fun onFailure(webSocket: WebSocket, t: Throwable, response: Response?) {
+                    sessionAuthenticated.set(false)
+                    NotificationSyncBridge.unregisterTransport(this@MacConnectWebSocketClient)
                     cancelTimers()
                     val code = response?.code
                     AppLogger.log(LogLevel.WARN, "WebSocket", "WebSocket failure code=$code: ${t.message}")
@@ -210,7 +229,7 @@ class MacConnectWebSocketClient(
                                 "capabilities",
                                 JSONObject().apply {
                                     put("wirelessAdb", true)
-                                    put("notificationSync", false)
+                                    put("notificationSync", NotificationSyncBridge.listenerConnected && NotificationSyncBridge.getPolicy().syncEnabled)
                                     put("safFiles", false)
                                     put("mediaStorePhotos", false)
                                     put("callNotifications", false)
@@ -238,9 +257,12 @@ class MacConnectWebSocketClient(
                 if (payload.optBoolean("authenticated", false)) {
                     reconnectAttempt.set(0)
                     missedPongs.set(0)
+                    sessionAuthenticated.set(true)
+                    NotificationSyncBridge.registerTransport(deviceId, this)
                     AppLogger.log(LogLevel.INFO, "WebSocket", "Authenticated session established")
                     onStateChanged(SessionConnectionState.Connected(rttMs = null, lastSyncMs = System.currentTimeMillis()))
                     startHeartbeatLoop(webSocket, deviceId)
+                    NotificationSyncBridge.notifyAuthenticatedSessionReady()
                 }
             }
 
@@ -249,6 +271,14 @@ class MacConnectWebSocketClient(
                 val rtt = payload.optInt("rttMs", -1).takeIf { it >= 0 }
                     ?: (System.currentTimeMillis() - lastPingSentMs.get()).toInt().coerceAtLeast(0)
                 onStateChanged(SessionConnectionState.Connected(rttMs = rtt, lastSyncMs = System.currentTimeMillis()))
+            }
+
+            MessageType.NOTIFICATION_DISMISS_REQUEST.wireValue,
+            MessageType.NOTIFICATION_ACTION_REQUEST.wireValue,
+            MessageType.NOTIFICATION_FILTER_POLICY.wireValue -> {
+                if (sessionAuthenticated.get()) {
+                    NotificationSyncBridge.handleIncomingCommand(type, payload)
+                }
             }
         }
     }

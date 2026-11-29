@@ -26,6 +26,7 @@ fun PermissionsOnboardingScreen(
     rationales: List<PermissionRationaleItem>,
     onRequestPostNotifications: () -> Unit,
     onRequestCameraPermission: () -> Unit,
+    onOpenNotificationListenerSettings: () -> Unit,
     onOpenBatterySettings: () -> Unit,
     modifier: Modifier = Modifier,
 ) {
@@ -75,6 +76,17 @@ fun PermissionsOnboardingScreen(
                         Spacer(modifier = Modifier.height(10.dp))
                         Button(onClick = onRequestCameraPermission) {
                             Text("Allow Camera for QR Pairing")
+                        }
+                    } else if (item.category == PermissionCategory.NOTIFICATION_LISTENER_ACCESS) {
+                        Spacer(modifier = Modifier.height(10.dp))
+                        if (item.isGranted) {
+                            OutlinedButton(onClick = onOpenNotificationListenerSettings) {
+                                Text("Manage / Revoke Notification Access")
+                            }
+                        } else {
+                            Button(onClick = onOpenNotificationListenerSettings) {
+                                Text("Enable Notification Access")
+                            }
                         }
                     } else if (item.category == PermissionCategory.BATTERY_OPTIMIZATION && !item.isGranted) {
                         Spacer(modifier = Modifier.height(10.dp))

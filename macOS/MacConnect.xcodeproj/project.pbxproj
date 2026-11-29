@@ -28,9 +28,14 @@
 		100000010000000000000013 /* PairingPayloads.swift in Sources */ = {isa = PBXBuildFile; fileRef = 200000010000000000000015 /* PairingPayloads.swift */; };
 		100000010000000000000014 /* WebSocketFraming.swift in Sources */ = {isa = PBXBuildFile; fileRef = 200000010000000000000016 /* WebSocketFraming.swift */; };
 		100000010000000000000015 /* MacServer.swift in Sources */ = {isa = PBXBuildFile; fileRef = 200000010000000000000017 /* MacServer.swift */; };
+		100000010000000000000016 /* NotificationPayloads.swift in Sources */ = {isa = PBXBuildFile; fileRef = 200000010000000000000018 /* NotificationPayloads.swift */; };
+		100000010000000000000017 /* MacNotificationBridge.swift in Sources */ = {isa = PBXBuildFile; fileRef = 200000010000000000000019 /* MacNotificationBridge.swift */; };
+		100000010000000000000018 /* NotificationStore.swift in Sources */ = {isa = PBXBuildFile; fileRef = 20000001000000000000001A /* NotificationStore.swift */; };
+		100000010000000000000019 /* NotificationsView.swift in Sources */ = {isa = PBXBuildFile; fileRef = 20000001000000000000001B /* NotificationsView.swift */; };
 		100000010000000000000021 /* ProtocolEnvelopeTests.swift in Sources */ = {isa = PBXBuildFile; fileRef = 200000010000000000000021 /* ProtocolEnvelopeTests.swift */; };
 		100000010000000000000022 /* SessionAndCoordinatorTests.swift in Sources */ = {isa = PBXBuildFile; fileRef = 200000010000000000000022 /* SessionAndCoordinatorTests.swift */; };
 		100000010000000000000023 /* PairingAndServerTests.swift in Sources */ = {isa = PBXBuildFile; fileRef = 200000010000000000000023 /* PairingAndServerTests.swift */; };
+		100000010000000000000024 /* NotificationSyncTests.swift in Sources */ = {isa = PBXBuildFile; fileRef = 200000010000000000000024 /* NotificationSyncTests.swift */; };
 /* End PBXBuildFile section */
 
 /* Begin PBXContainerItemProxy section */
@@ -67,9 +72,14 @@
 		200000010000000000000015 /* PairingPayloads.swift */ = {isa = PBXFileReference; lastKnownFileType = sourcecode.swift; path = PairingPayloads.swift; sourceTree = "<group>"; };
 		200000010000000000000016 /* WebSocketFraming.swift */ = {isa = PBXFileReference; lastKnownFileType = sourcecode.swift; path = WebSocketFraming.swift; sourceTree = "<group>"; };
 		200000010000000000000017 /* MacServer.swift */ = {isa = PBXFileReference; lastKnownFileType = sourcecode.swift; path = MacServer.swift; sourceTree = "<group>"; };
+		200000010000000000000018 /* NotificationPayloads.swift */ = {isa = PBXFileReference; lastKnownFileType = sourcecode.swift; path = NotificationPayloads.swift; sourceTree = "<group>"; };
+		200000010000000000000019 /* MacNotificationBridge.swift */ = {isa = PBXFileReference; lastKnownFileType = sourcecode.swift; path = MacNotificationBridge.swift; sourceTree = "<group>"; };
+		20000001000000000000001A /* NotificationStore.swift */ = {isa = PBXFileReference; lastKnownFileType = sourcecode.swift; path = NotificationStore.swift; sourceTree = "<group>"; };
+		20000001000000000000001B /* NotificationsView.swift */ = {isa = PBXFileReference; lastKnownFileType = sourcecode.swift; path = NotificationsView.swift; sourceTree = "<group>"; };
 		200000010000000000000021 /* ProtocolEnvelopeTests.swift */ = {isa = PBXFileReference; lastKnownFileType = sourcecode.swift; path = ProtocolEnvelopeTests.swift; sourceTree = "<group>"; };
 		200000010000000000000022 /* SessionAndCoordinatorTests.swift */ = {isa = PBXFileReference; lastKnownFileType = sourcecode.swift; path = SessionAndCoordinatorTests.swift; sourceTree = "<group>"; };
 		200000010000000000000023 /* PairingAndServerTests.swift */ = {isa = PBXFileReference; lastKnownFileType = sourcecode.swift; path = PairingAndServerTests.swift; sourceTree = "<group>"; };
+		200000010000000000000024 /* NotificationSyncTests.swift */ = {isa = PBXFileReference; lastKnownFileType = sourcecode.swift; path = NotificationSyncTests.swift; sourceTree = "<group>"; };
 		2000000100000000000000F1 /* MacConnect.app */ = {isa = PBXFileReference; explicitFileType = wrapper.application; includeInIndex = 0; path = MacConnect.app; sourceTree = BUILT_PRODUCTS_DIR; };
 		2000000100000000000000F2 /* MacConnectTests.xctest */ = {isa = PBXFileReference; explicitFileType = wrapper.cfbundle; includeInIndex = 0; path = MacConnectTests.xctest; sourceTree = BUILT_PRODUCTS_DIR; };
 /* End PBXFileReference section */
@@ -110,6 +120,7 @@
 				600000010000000000000006 /* Services */,
 				600000010000000000000007 /* Security */,
 				600000010000000000000008 /* Networking */,
+				60000001000000000000000D /* Notifications */,
 				600000010000000000000009 /* Device */,
 				60000001000000000000000A /* Resources */,
 			);
@@ -132,6 +143,7 @@
 				200000010000000000000004 /* RootSplitView.swift */,
 				200000010000000000000005 /* DashboardView.swift */,
 				200000010000000000000006 /* SectionShellViews.swift */,
+				20000001000000000000001B /* NotificationsView.swift */,
 			);
 			path = Views;
 			sourceTree = "<group>";
@@ -178,6 +190,16 @@
 			path = Networking;
 			sourceTree = "<group>";
 		};
+		60000001000000000000000D /* Notifications */ = {
+			isa = PBXGroup;
+			children = (
+				200000010000000000000018 /* NotificationPayloads.swift */,
+				200000010000000000000019 /* MacNotificationBridge.swift */,
+				20000001000000000000001A /* NotificationStore.swift */,
+			);
+			path = Notifications;
+			sourceTree = "<group>";
+		};
 		600000010000000000000009 /* Device */ = {
 			isa = PBXGroup;
 			children = (
@@ -201,6 +223,7 @@
 				200000010000000000000021 /* ProtocolEnvelopeTests.swift */,
 				200000010000000000000022 /* SessionAndCoordinatorTests.swift */,
 				200000010000000000000023 /* PairingAndServerTests.swift */,
+				200000010000000000000024 /* NotificationSyncTests.swift */,
 			);
 			path = MacConnectTests;
 			sourceTree = "<group>";
@@ -305,6 +328,10 @@
 				100000010000000000000013 /* PairingPayloads.swift in Sources */,
 				100000010000000000000014 /* WebSocketFraming.swift in Sources */,
 				100000010000000000000015 /* MacServer.swift in Sources */,
+				100000010000000000000016 /* NotificationPayloads.swift in Sources */,
+				100000010000000000000017 /* MacNotificationBridge.swift in Sources */,
+				100000010000000000000018 /* NotificationStore.swift in Sources */,
+				100000010000000000000019 /* NotificationsView.swift in Sources */,
 			);
 			runOnlyForDeploymentPostprocessing = 0;
 		};
@@ -315,6 +342,7 @@
 				100000010000000000000021 /* ProtocolEnvelopeTests.swift in Sources */,
 				100000010000000000000022 /* SessionAndCoordinatorTests.swift in Sources */,
 				100000010000000000000023 /* PairingAndServerTests.swift in Sources */,
+				100000010000000000000024 /* NotificationSyncTests.swift in Sources */,
 			);
 			runOnlyForDeploymentPostprocessing = 0;
 		};

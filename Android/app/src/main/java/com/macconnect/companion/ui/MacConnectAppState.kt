@@ -9,6 +9,7 @@ import android.os.Looper
 import androidx.compose.runtime.getValue
 import androidx.compose.runtime.mutableStateOf
 import androidx.compose.runtime.setValue
+import androidx.core.app.NotificationManagerCompat
 import androidx.core.content.ContextCompat
 import com.macconnect.companion.device.DeviceCapabilityDetector
 import com.macconnect.companion.device.MacConnectForegroundService
@@ -18,6 +19,9 @@ import com.macconnect.companion.networking.MacConnectWebSocketClient
 import com.macconnect.companion.networking.NsdDiscoveryManager
 import com.macconnect.companion.networking.NsdDiscoveryProtocol
 import com.macconnect.companion.networking.SessionConnectionState
+import com.macconnect.companion.notifications.NotificationFilterPolicy
+import com.macconnect.companion.notifications.NotificationFilterStore
+import com.macconnect.companion.notifications.NotificationSyncBridge
 import com.macconnect.companion.pairing.PairedMacTrust
 import com.macconnect.companion.pairing.PairingClient
 import com.macconnect.companion.pairing.PermissionOnboardingBuilder
@@ -49,6 +53,7 @@ class MacConnectAppState(
     private val mainHandler = Handler(Looper.getMainLooper())
     private val ioExecutor = Executors.newSingleThreadExecutor()
     private val pairingClient = PairingClient(keystore)
+    private val notificationFilterStore = NotificationFilterStore(appContext)
 
     var selectedDestination by mutableStateOf(CompanionDestination.STATUS)
     var deviceProfile by mutableStateOf(DeviceCapabilityDetector.snapshot(appContext))
@@ -64,6 +69,12 @@ class MacConnectAppState(
     var postNotificationsGranted by mutableStateOf(checkPermission(appContext, Manifest.permission.POST_NOTIFICATIONS, minApi = 33))
         private set
     var cameraGranted by mutableStateOf(checkPermission(appContext, Manifest.permission.CAMERA, minApi = 23))
+        private set
+    var notificationListenerGranted by mutableStateOf(checkNotificationListenerEnabled(appContext))
+        private set
+    var notificationPolicy by mutableStateOf(notificationFilterStore.loadPolicy())
+        private set
+    var forwardedNotificationCount by mutableStateOf(0)
         private set
     var rationales by mutableStateOf<List<PermissionRationaleItem>>(emptyList())
         private set
@@ -103,6 +114,19 @@ class MacConnectAppState(
 
     init {
         initializeIdentity()
+        NotificationSyncBridge.updatePolicy(notificationPolicy)
+        NotificationSyncBridge.onPolicyUpdatedFromMac = { updated ->
+            mainHandler.post {
+                notificationFilterStore.savePolicy(updated)
+                notificationPolicy = updated
+                recentLogs = AppLogger.recentEntries()
+            }
+        }
+        NotificationSyncBridge.onNotificationCountChanged = { count ->
+            mainHandler.post {
+                forwardedNotificationCount = count
+            }
+        }
         pairedTrust = pairingClient.loadTrust()
         connectionState = if (pairedTrust == null) {
             SessionConnectionState.Unpaired
@@ -125,12 +149,33 @@ class MacConnectAppState(
         deviceProfile = DeviceCapabilityDetector.snapshot(appContext)
         postNotificationsGranted = checkPermission(appContext, Manifest.permission.POST_NOTIFICATIONS, minApi = 33)
         cameraGranted = checkPermission(appContext, Manifest.permission.CAMERA, minApi = 23)
+        notificationListenerGranted = checkNotificationListenerEnabled(appContext)
+        notificationPolicy = notificationFilterStore.loadPolicy()
         rationales = PermissionOnboardingBuilder.buildRationales(
             apiLevel = deviceProfile.apiLevel,
             postNotificationsGranted = postNotificationsGranted,
             cameraGranted = cameraGranted,
+            notificationListenerGranted = notificationListenerGranted,
             batteryOptimizationIgnored = deviceProfile.isBatteryOptimizationIgnored,
         )
+        recentLogs = AppLogger.recentEntries()
+    }
+
+    fun setNotificationSyncEnabled(enabled: Boolean) {
+        val updated = notificationFilterStore.setSyncEnabled(enabled)
+        notificationPolicy = updated
+        NotificationSyncBridge.updatePolicy(updated)
+        if (enabled) {
+            NotificationSyncBridge.notifyAuthenticatedSessionReady()
+        }
+        recentLogs = AppLogger.recentEntries()
+    }
+
+    fun setMaskSensitiveNotifications(mask: Boolean) {
+        val updated = notificationPolicy.copy(maskSensitiveContent = mask)
+        notificationFilterStore.savePolicy(updated)
+        notificationPolicy = updated
+        NotificationSyncBridge.updatePolicy(updated)
         recentLogs = AppLogger.recentEntries()
     }
 
@@ -284,6 +329,10 @@ class MacConnectAppState(
             } else {
                 true
             }
+        }
+
+        private fun checkNotificationListenerEnabled(context: Context): Boolean {
+            return NotificationManagerCompat.getEnabledListenerPackages(context).contains(context.packageName)
         }
     }
 }

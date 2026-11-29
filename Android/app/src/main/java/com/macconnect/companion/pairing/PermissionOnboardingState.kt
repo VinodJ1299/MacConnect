@@ -4,8 +4,8 @@ enum class PermissionCategory {
     LOCAL_NETWORK,
     NOTIFICATIONS_RUNTIME,
     CAMERA_QR_PAIRING,
+    NOTIFICATION_LISTENER_ACCESS,
     BATTERY_OPTIMIZATION,
-    NOTIFICATION_LISTENER_FUTURE,
     MEDIA_AND_SAF_FUTURE,
 }
 
@@ -27,6 +27,7 @@ object PermissionOnboardingBuilder {
         apiLevel: Int,
         postNotificationsGranted: Boolean,
         cameraGranted: Boolean = false,
+        notificationListenerGranted: Boolean = false,
         batteryOptimizationIgnored: Boolean,
     ): List<PermissionRationaleItem> {
         return buildList {
@@ -35,7 +36,7 @@ object PermissionOnboardingBuilder {
                     category = PermissionCategory.LOCAL_NETWORK,
                     title = "Local Wi-Fi & Bonjour Discovery",
                     rationale = "Used solely to discover your paired Mac on the same Wi-Fi network without internet servers.",
-                    phaseNote = "Active in Phase 5",
+                    phaseNote = "Active in Phase 5+",
                     isRequiredNow = true,
                     isGranted = true,
                 ),
@@ -57,9 +58,19 @@ object PermissionOnboardingBuilder {
                     category = PermissionCategory.CAMERA_QR_PAIRING,
                     title = "Camera (QR Pairing Only)",
                     rationale = "Used strictly to scan the temporary TLS pairing QR code displayed on your Mac.",
-                    phaseNote = "Active in Phase 5",
+                    phaseNote = "Active in Phase 5+",
                     isRequiredNow = false,
                     isGranted = cameraGranted,
+                ),
+            )
+            add(
+                PermissionRationaleItem(
+                    category = PermissionCategory.NOTIFICATION_LISTENER_ACCESS,
+                    title = "Notification Access (Notification Sync)",
+                    rationale = "Allows MacConnect to forward permitted phone notifications over encrypted TLS to your paired Mac, and lets you dismiss or pause mirroring anytime. Android 15+ OTP redaction is strictly respected.",
+                    phaseNote = "Active in Phase 6",
+                    isRequiredNow = false,
+                    isGranted = notificationListenerGranted,
                 ),
             )
             add(
@@ -70,16 +81,6 @@ object PermissionOnboardingBuilder {
                     phaseNote = "Recommended",
                     isRequiredNow = false,
                     isGranted = batteryOptimizationIgnored,
-                ),
-            )
-            add(
-                PermissionRationaleItem(
-                    category = PermissionCategory.NOTIFICATION_LISTENER_FUTURE,
-                    title = "Notification Access",
-                    rationale = "Mirrors permitted phone notifications to your Mac. Android 15+ OTP redaction and per-app exclusions are respected.",
-                    phaseNote = "Requested in Phase 6",
-                    isRequiredNow = false,
-                    isGranted = false,
                 ),
             )
             add(

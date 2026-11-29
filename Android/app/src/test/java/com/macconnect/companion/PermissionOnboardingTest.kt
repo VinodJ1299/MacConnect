@@ -33,6 +33,6 @@ class PermissionOnboardingTest {
         assertTrue(items.any { it.category == PermissionCategory.NOTIFICATIONS_RUNTIME && !it.isGranted })
         assertTrue(items.any { it.category == PermissionCategory.BATTERY_OPTIMIZATION })
         assertTrue(items.all { it.rationale.isNotBlank() })
-        assertFalse(items.any { it.category == PermissionCategory.NOTIFICATION_LISTENER_FUTURE && it.isGranted })
+        assertFalse(items.any { it.category == PermissionCategory.NOTIFICATION_LISTENER_ACCESS && it.isGranted })
     }
 }

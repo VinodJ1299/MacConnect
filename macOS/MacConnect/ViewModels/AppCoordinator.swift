@@ -43,10 +43,16 @@ public final class AppCoordinator {
     public var lastHeartbeatRTTMs: Int?
     public var lastSyncDate: Date?
 
+    // Phase 6 — Notification Synchronization state
+    public let notificationStore: NotificationStore
+    public var systemNotificationAuthStatus: MacNotificationAuthStatus = .notDetermined
+    public var remoteNotificationSyncEnabled: Bool = false
+
     public let settings: SettingsStore
     private let discoveryService: DiscoveryServiceProtocol
     private let sessionManager: SessionManagerProtocol
     private let webSocketClient: WebSocketClientProtocol
+    private let notificationBridge: MacNotificationBridgeProtocol
     private let logger: AppLogger
 
     private var identityManager: MacIdentityManager?
@@ -59,6 +65,8 @@ public final class AppCoordinator {
         discoveryService: DiscoveryServiceProtocol? = nil,
         sessionManager: SessionManagerProtocol? = nil,
         webSocketClient: WebSocketClientProtocol? = nil,
+        notificationBridge: MacNotificationBridgeProtocol? = nil,
+        notificationStore: NotificationStore? = nil,
         logger: AppLogger = .shared
     ) {
         self.settings = settings ?? SettingsStore()
@@ -66,6 +74,10 @@ public final class AppCoordinator {
         self.discoveryService = discoveryService ?? BonjourDiscoveryService(logger: logger)
         self.sessionManager = sessionManager ?? DeviceSessionManager(logger: logger)
         self.webSocketClient = webSocketClient ?? TLSWebSocketClient(logger: logger)
+        let resolvedBridge = notificationBridge ?? SystemMacNotificationBridge(logger: logger)
+        self.notificationBridge = resolvedBridge
+        self.notificationStore = notificationStore ?? NotificationStore()
+        self.systemNotificationAuthStatus = resolvedBridge.authorizationStatus
         loadInitialState()
     }
 
@@ -127,6 +139,9 @@ public final class AppCoordinator {
                         if state == .connected {
                             self.lastSyncDate = Date()
                             self.clearQRDisplay()
+                            self.syncNotificationFilterPolicy()
+                        } else if state == .disconnected || state == .revoked || state == .unpaired {
+                            self.remoteNotificationSyncEnabled = false
                         }
                         self.refreshLogs()
                     }
@@ -134,6 +149,7 @@ public final class AppCoordinator {
                 onDeviceInfoUpdated: { [weak self] info in
                     Task { @MainActor [weak self] in
                         guard let self else { return }
+                        self.remoteNotificationSyncEnabled = info.capabilities.notificationSync
                         if let existing = self.pairedDevice {
                             let updated = PairedDeviceRecord(
                                 deviceId: existing.deviceId,
@@ -165,6 +181,29 @@ public final class AppCoordinator {
                         self.pairedDevice = nil
                         self.connectionState = .revoked
                         self.lastHeartbeatRTTMs = nil
+                        self.remoteNotificationSyncEnabled = false
+                        self.notificationStore.clearAll()
+                        self.notificationBridge.removeAllDelivered()
+                        self.refreshLogs()
+                    }
+                },
+                onNotificationPosted: { [weak self] payload in
+                    Task { @MainActor [weak self] in
+                        guard let self else { return }
+                        let isNewOrUpdated = self.notificationStore.handlePosted(payload)
+                        if isNewOrUpdated {
+                            self.notificationBridge.postLocalNotification(payload)
+                        }
+                        self.lastSyncDate = Date()
+                        self.refreshLogs()
+                    }
+                },
+                onNotificationRemoved: { [weak self] payload in
+                    Task { @MainActor [weak self] in
+                        guard let self else { return }
+                        self.notificationStore.handleRemoved(payload)
+                        self.notificationBridge.removeDeliveredNotification(notificationKey: payload.notificationKey)
+                        self.lastSyncDate = Date()
                         self.refreshLogs()
                     }
                 }
@@ -338,6 +377,9 @@ public final class AppCoordinator {
             pairedDevice = nil
             connectionState = .revoked
             lastHeartbeatRTTMs = nil
+            remoteNotificationSyncEnabled = false
+            notificationStore.clearAll()
+            notificationBridge.removeAllDelivered()
             lastError = nil
         } catch let error as MacConnectError {
             lastError = error
@@ -346,6 +388,81 @@ public final class AppCoordinator {
             let wrapped = MacConnectError.keychainFailure(status: -1, operation: "delete")
             lastError = wrapped
             connectionState = .error(wrapped)
+        }
+        refreshLogs()
+    }
+
+    // MARK: - Phase 6 Notification Actions & Policy Sync
+
+    public func refreshSystemNotificationPermission() async {
+        systemNotificationAuthStatus = await notificationBridge.refreshAuthorizationStatus()
+    }
+
+    public func requestSystemNotificationPermission() async {
+        systemNotificationAuthStatus = await notificationBridge.requestAuthorization()
+    }
+
+    public func dismissRemoteNotification(_ item: SyncedNotificationItem) {
+        notificationStore.markDismissPending(notificationKey: item.id)
+        let req = NotificationDismissRequestPayload(notificationKey: item.id)
+        let sent = macServer?.sendNotificationEnvelope(type: .notificationDismissRequest, payload: req) ?? false
+        if sent {
+            notificationStore.handleRemoved(
+                NotificationRemovedPayload(
+                    notificationKey: item.id,
+                    packageName: item.payload.packageName,
+                    reason: .macDismissed
+                )
+            )
+            notificationBridge.removeDeliveredNotification(notificationKey: item.id)
+            logger.log(.info, category: "Notifications", "Sent dismiss_request pkg=\(item.payload.packageName)")
+        } else {
+            logger.log(.warning, category: "Notifications", "Cannot dismiss notification while phone disconnected")
+        }
+        refreshLogs()
+    }
+
+    public func sendNotificationReply(
+        _ item: SyncedNotificationItem,
+        action: NotificationActionPayload,
+        replyText: String
+    ) {
+        let trimmed = replyText.trimmingCharacters(in: .whitespacesAndNewlines)
+        guard action.hasRemoteInput, !trimmed.isEmpty else { return }
+        let req = NotificationActionRequestPayload(
+            notificationKey: item.id,
+            actionId: action.actionId,
+            replyText: trimmed
+        )
+        let sent = macServer?.sendNotificationEnvelope(type: .notificationActionRequest, payload: req) ?? false
+        if sent {
+            logger.log(.info, category: "Notifications", "Sent action_request pkg=\(item.payload.packageName)")
+        } else {
+            logger.log(.warning, category: "Notifications", "Cannot send notification action while disconnected")
+        }
+        refreshLogs()
+    }
+
+    public func toggleMutedPackage(_ packageName: String) {
+        notificationStore.togglePackage(packageName)
+        syncNotificationFilterPolicy()
+    }
+
+    public func setMaskSensitiveNotifications(_ enabled: Bool) {
+        notificationStore.setMaskSensitiveContent(enabled)
+        syncNotificationFilterPolicy()
+    }
+
+    public func setNotificationFilterMode(_ mode: NotificationFilterMode) {
+        notificationStore.setFilterMode(mode)
+        syncNotificationFilterPolicy()
+    }
+
+    public func syncNotificationFilterPolicy() {
+        let policy = notificationStore.filterPolicy
+        let sent = macServer?.sendNotificationEnvelope(type: .notificationFilterPolicy, payload: policy) ?? false
+        if sent {
+            logger.log(.info, category: "Notifications", "Synced filter_policy mode=\(policy.mode.rawValue) rules=\(policy.packages.count)")
         }
         refreshLogs()
     }
@@ -408,8 +525,12 @@ public final class AppCoordinator {
                 id: "notifications",
                 title: "Notification Sync",
                 symbolName: "bell.badge",
-                statusText: "Phase 6",
-                isAvailableNow: false
+                statusText: connectionState.isConnected
+                    ? (remoteNotificationSyncEnabled
+                        ? "Live (\(notificationStore.notifications.count) active)"
+                        : "Android Access Needed")
+                    : "Ready (Phase 6)",
+                isAvailableNow: true
             ),
             FeatureIndicator(
                 id: "files",
