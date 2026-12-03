@@ -166,27 +166,6 @@ MacConnect/
 *The above represents the primary development and target hardware, not a minimum hardware requirement.*
 
 ## 🚀 Development Roadmap
-
-MacConnect is developed through structured implementation phases.
-
-| Phase | Development Area | Status |
-|---:|---|---|
-| 0 | Environment Discovery & Blueprint | Working |
-| 1 | Requirements & Feasibility Analysis | Working |
-| 2 | System Architecture & Communication Protocol | Working |
-| 3 | macOS Application Foundation | Working |
-| 4 | Android Companion Foundation | Working |
-| 5 | Wireless Discovery & Secure Pairing | Working |
-| 6 | Notification Synchronization | Working |
-| 7 | Device Information & Battery Monitoring | Working |
-| 8 | File & Photo Transfer | Working |
-| 9 | Wireless Screen Mirroring | Working |
-| 10 | Remote Control | Working |
-| 11 | Call Integration | Working |
-| 12 | Clipboard Synchronization | Working |
-| 13 | Security & Performance Hardening | Working |
-| 14 | Testing & Packaging | Working |
-
 *Development status should be updated as implementation and physical-device validation are completed.*
 
 ## ⚙️ Requirements
