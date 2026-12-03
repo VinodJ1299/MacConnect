@@ -60,8 +60,8 @@ public enum NavigationSection: String, CaseIterable, Identifiable, Sendable {
         case .files: return "Implemented in Phase 8"
         case .screenMirroring: return "Implemented in Phase 9"
         case .calls: return "Implemented in Phase 11 (Levels 1 & 2 only)"
-        case .clipboard: return "Implemented in Phase 12"
-        case .device: return "Implemented in Phase 7"
+        case .clipboard: return "Implemented in Phase 7"
+        case .device: return "Implemented in Phase 10"
         case .settings: return "Active in Phase 3 Foundation"
         }
     }

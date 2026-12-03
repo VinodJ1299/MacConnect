@@ -1,9 +1,13 @@
 package com.macconnect.companion.networking
 
 import android.util.Base64
+import com.macconnect.companion.calls.CallSyncBridge
+import com.macconnect.companion.calls.CallTransportDelegate
 import com.macconnect.companion.clipboard.ClipboardSyncBridge
 import com.macconnect.companion.clipboard.ClipboardSyncController
 import com.macconnect.companion.device.DeviceProfileSnapshot
+import com.macconnect.companion.device.DeviceTelemetryBridge
+import com.macconnect.companion.device.TelemetryTransport
 import com.macconnect.companion.files.FileTransferBridge
 import com.macconnect.companion.notifications.NotificationSyncBridge
 import com.macconnect.companion.pairing.PairedMacTrust
@@ -46,7 +50,10 @@ class MacConnectWebSocketClient(
     private val pairingClient: PairingClient,
     private val onStateChanged: (SessionConnectionState) -> Unit,
     private val onTrustUpdated: (PairedMacTrust) -> Unit,
-) : NotificationSyncBridge.TransportDelegate, ClipboardSyncController.TransportDelegate {
+) : NotificationSyncBridge.TransportDelegate,
+    ClipboardSyncController.TransportDelegate,
+    TelemetryTransport,
+    CallTransportDelegate {
     private val scheduler: ScheduledExecutorService = Executors.newSingleThreadScheduledExecutor()
     private val shouldStayConnected = AtomicBoolean(false)
     private val sessionAuthenticated = AtomicBoolean(false)
@@ -92,8 +99,39 @@ class MacConnectWebSocketClient(
         return sent
     }
 
+    override fun sendBatteryTelemetry(telemetryJson: JSONObject): Boolean {
+        val deviceId = runCatching { keystore.getOrCreateDeviceIdHex() }.getOrNull() ?: return false
+        val envelope = JSONObject().apply {
+            put("id", UUID.randomUUID().toString())
+            put("type", MessageType.TELEMETRY_BATTERY.wireValue)
+            put("timestamp", System.currentTimeMillis())
+            put("deviceId", deviceId)
+            put("version", ProtocolEnvelope.SUPPORTED_VERSION)
+            put("payload", telemetryJson)
+        }
+        return sendAuthenticatedJson(envelope)
+    }
+
+    override fun sendCallEvent(payloadJson: JSONObject): Boolean {
+        val deviceId = runCatching { keystore.getOrCreateDeviceIdHex() }.getOrNull() ?: return false
+        val envelope = JSONObject().apply {
+            put("id", UUID.randomUUID().toString())
+            put("type", MessageType.CALL_EVENT.wireValue)
+            put("timestamp", System.currentTimeMillis())
+            put("deviceId", deviceId)
+            put("version", ProtocolEnvelope.SUPPORTED_VERSION)
+            put("payload", payloadJson)
+        }
+        return sendAuthenticatedJson(envelope)
+    }
+
+    private val socketLock = Any()
+
     @Volatile
     private var activeSocket: WebSocket? = null
+
+    @Volatile
+    private var cachedPinClient: Pair<String, okhttp3.OkHttpClient>? = null
 
     @Volatile
     private var heartbeatTask: ScheduledFuture<*>? = null
@@ -114,11 +152,17 @@ class MacConnectWebSocketClient(
     var mediaPhotosAuthorized: Boolean = false
 
     fun connect(trust: PairedMacTrust, profile: DeviceProfileSnapshot) {
-        currentTrust = trust
-        currentProfile = profile
-        shouldStayConnected.set(true)
-        reconnectAttempt.set(0)
-        openSocket(trust, profile)
+        synchronized(socketLock) {
+            if (sessionAuthenticated.get() && activeSocket != null && currentTrust == trust) {
+                currentProfile = profile
+                return
+            }
+            currentTrust = trust
+            currentProfile = profile
+            shouldStayConnected.set(true)
+            reconnectAttempt.set(0)
+            openSocket(trust, profile)
+        }
     }
 
     fun updateEndpointAndReconnect(host: String, port: Int) {
@@ -140,97 +184,127 @@ class MacConnectWebSocketClient(
         NotificationSyncBridge.unregisterTransport(this)
         ClipboardSyncBridge.getOrNull()?.unregisterTransport(this)
         FileTransferBridge.getOrNull()?.stopSession(cancelTransfers = false)
+        DeviceTelemetryBridge.getOrNull()?.stopSession()
+        CallSyncBridge.getOrNull()?.unregisterTransport(this)
         cancelTimers()
         activeSocket?.close(1000, "User disconnected")
         activeSocket = null
         onStateChanged(if (currentTrust == null) SessionConnectionState.Unpaired else SessionConnectionState.Disconnected)
     }
 
-    private fun openSocket(trust: PairedMacTrust, profile: DeviceProfileSnapshot) {
-        sessionAuthenticated.set(false)
-        cancelTimers()
-        activeSocket?.cancel()
-        onStateChanged(SessionConnectionState.ConnectingTls)
-
-        val deviceId = keystore.getOrCreateDeviceIdHex()
-        val effectiveTrust = if (System.currentTimeMillis() + 60_000 >= trust.accessTokenExpiresAtMs) {
-            runCatching { pairingClient.refreshTokens(trust) }.getOrElse {
-                onStateChanged(SessionConnectionState.Revoked)
-                shouldStayConnected.set(false)
-                return
-            }
-        } else {
-            trust
+    private fun getOrCreatePinnedClient(fingerprint: String): okhttp3.OkHttpClient {
+        val existing = cachedPinClient
+        if (existing != null && existing.first == fingerprint) {
+            return existing.second
         }
-        currentTrust = effectiveTrust
-        onTrustUpdated(effectiveTrust)
+        val created = TlsPinningFactory.createPinnedClient(fingerprint, callTimeoutSeconds = 30)
+        cachedPinClient = fingerprint to created
+        return created
+    }
 
-        val client = TlsPinningFactory.createPinnedClient(effectiveTrust.macCertFingerprint, callTimeoutSeconds = 30)
-        val request = Request.Builder()
-            .url("https://${effectiveTrust.macHost}:${effectiveTrust.macPort}/v1/ws")
-            .header("Authorization", "Bearer ${effectiveTrust.accessToken}")
-            .header("X-MacConnect-Device-Id", deviceId)
-            .build()
+    private fun openSocket(trust: PairedMacTrust, profile: DeviceProfileSnapshot) {
+        synchronized(socketLock) {
+            sessionAuthenticated.set(false)
+            cancelTimers()
+            val previous = activeSocket
+            activeSocket = null
+            previous?.cancel()
+            onStateChanged(SessionConnectionState.ConnectingTls)
 
-        activeSocket = client.newWebSocket(
-            request,
-            object : WebSocketListener() {
-                override fun onOpen(webSocket: WebSocket, response: Response) {
-                    AppLogger.log(LogLevel.INFO, "WebSocket", "TLS 1.3 WebSocket opened; awaiting auth.challenge")
-                    onStateChanged(SessionConnectionState.Authenticating)
+            val deviceId = keystore.getOrCreateDeviceIdHex()
+            val effectiveTrust = if (System.currentTimeMillis() + 60_000 >= trust.accessTokenExpiresAtMs) {
+                runCatching { pairingClient.refreshTokens(trust) }.getOrElse {
+                    onStateChanged(SessionConnectionState.Revoked)
+                    shouldStayConnected.set(false)
+                    return
                 }
+            } else {
+                trust
+            }
+            currentTrust = effectiveTrust
+            onTrustUpdated(effectiveTrust)
 
-                override fun onMessage(webSocket: WebSocket, text: String) {
-                    handleMessage(webSocket, text, deviceId, profile)
-                }
+            val client = getOrCreatePinnedClient(effectiveTrust.macCertFingerprint)
+            val request = Request.Builder()
+                .url("https://${effectiveTrust.macHost}:${effectiveTrust.macPort}/v1/ws")
+                .header("Authorization", "Bearer ${effectiveTrust.accessToken}")
+                .header("X-MacConnect-Device-Id", deviceId)
+                .build()
 
-                override fun onClosing(webSocket: WebSocket, code: Int, reason: String) {
-                    webSocket.close(code, reason)
-                    if (code == 4001) {
-                        AppLogger.log(LogLevel.WARN, "WebSocket", "Unauthorized WS close code=4001")
+            activeSocket = client.newWebSocket(
+                request,
+                object : WebSocketListener() {
+                    override fun onOpen(webSocket: WebSocket, response: Response) {
+                        if (webSocket !== activeSocket) return
+                        AppLogger.log(LogLevel.INFO, "WebSocket", "TLS 1.3 WebSocket opened; awaiting auth.challenge")
+                        onStateChanged(SessionConnectionState.Authenticating)
                     }
-                }
 
-                override fun onClosed(webSocket: WebSocket, code: Int, reason: String) {
-                    sessionAuthenticated.set(false)
-                    NotificationSyncBridge.unregisterTransport(this@MacConnectWebSocketClient)
-                    ClipboardSyncBridge.getOrNull()?.unregisterTransport(this@MacConnectWebSocketClient)
-                    FileTransferBridge.getOrNull()?.stopSession(cancelTransfers = false)
-                    cancelTimers()
-                    if (shouldStayConnected.get()) {
-                        scheduleReconnect()
-                    } else {
-                        onStateChanged(SessionConnectionState.Disconnected)
+                    override fun onMessage(webSocket: WebSocket, text: String) {
+                        if (webSocket !== activeSocket) return
+                        handleMessage(webSocket, text, deviceId, profile)
                     }
-                }
 
-                override fun onFailure(webSocket: WebSocket, t: Throwable, response: Response?) {
-                    sessionAuthenticated.set(false)
-                    NotificationSyncBridge.unregisterTransport(this@MacConnectWebSocketClient)
-                    ClipboardSyncBridge.getOrNull()?.unregisterTransport(this@MacConnectWebSocketClient)
-                    FileTransferBridge.getOrNull()?.stopSession(cancelTransfers = false)
-                    cancelTimers()
-                    val code = response?.code
-                    AppLogger.log(LogLevel.WARN, "WebSocket", "WebSocket failure code=$code: ${t.message}")
-                    if (code == 401) {
-                        val refreshed = runCatching { pairingClient.refreshTokens(effectiveTrust) }.getOrNull()
-                        if (refreshed != null) {
-                            currentTrust = refreshed
-                            onTrustUpdated(refreshed)
-                        } else {
-                            shouldStayConnected.set(false)
-                            onStateChanged(SessionConnectionState.Revoked)
-                            return
+                    override fun onClosing(webSocket: WebSocket, code: Int, reason: String) {
+                        if (webSocket !== activeSocket) return
+                        webSocket.close(code, reason)
+                        if (!shouldReconnectAfterClose(code)) {
+                            AppLogger.log(LogLevel.WARN, "WebSocket", "Revoked/unauthorized WS close code=$code")
                         }
                     }
-                    if (shouldStayConnected.get()) {
-                        scheduleReconnect()
-                    } else {
-                        onStateChanged(SessionConnectionState.Error(t.message ?: "Connection failed"))
+
+                    override fun onClosed(webSocket: WebSocket, code: Int, reason: String) {
+                        if (webSocket !== activeSocket) return
+                        activeSocket = null
+                        sessionAuthenticated.set(false)
+                        unregisterSessionBridges()
+                        cancelTimers()
+                        if (!shouldReconnectAfterClose(code)) {
+                            shouldStayConnected.set(false)
+                            onStateChanged(SessionConnectionState.Revoked)
+                        } else if (shouldStayConnected.get()) {
+                            scheduleReconnect()
+                        } else {
+                            onStateChanged(SessionConnectionState.Disconnected)
+                        }
                     }
-                }
-            },
-        )
+
+                    override fun onFailure(webSocket: WebSocket, t: Throwable, response: Response?) {
+                        if (webSocket !== activeSocket) return
+                        activeSocket = null
+                        sessionAuthenticated.set(false)
+                        unregisterSessionBridges()
+                        cancelTimers()
+                        val code = response?.code
+                        AppLogger.log(LogLevel.WARN, "WebSocket", "WebSocket failure code=$code: ${t.message}")
+                        if (code == 401 || code == 403) {
+                            val refreshed = runCatching { pairingClient.refreshTokens(effectiveTrust) }.getOrNull()
+                            if (refreshed != null) {
+                                currentTrust = refreshed
+                                onTrustUpdated(refreshed)
+                            } else {
+                                shouldStayConnected.set(false)
+                                onStateChanged(SessionConnectionState.Revoked)
+                                return
+                            }
+                        }
+                        if (shouldStayConnected.get()) {
+                            scheduleReconnect()
+                        } else {
+                            onStateChanged(SessionConnectionState.Error(t.message ?: "Connection failed"))
+                        }
+                    }
+                },
+            )
+        }
+    }
+
+    private fun unregisterSessionBridges() {
+        NotificationSyncBridge.unregisterTransport(this)
+        ClipboardSyncBridge.getOrNull()?.unregisterTransport(this)
+        FileTransferBridge.getOrNull()?.stopSession(cancelTransfers = false)
+        DeviceTelemetryBridge.getOrNull()?.stopSession()
+        CallSyncBridge.getOrNull()?.unregisterTransport(this)
     }
 
     private fun handleMessage(
@@ -280,7 +354,9 @@ class MacConnectWebSocketClient(
                     ClipboardSyncBridge.getOrNull()?.registerTransport(deviceId, this)
                     currentTrust?.let { trust ->
                         FileTransferBridge.getOrNull()?.startSession(trust, deviceId)
+                        DeviceTelemetryBridge.getOrNull()?.startSession(trust, deviceId, this)
                     }
+                    CallSyncBridge.getOrNull()?.registerTransport(this)
                     val scopes = payload.optJSONArray("grantedScopes")?.toString() ?: "[]"
                     AppLogger.log(
                         LogLevel.INFO,
@@ -327,6 +403,12 @@ class MacConnectWebSocketClient(
                     FileTransferBridge.getOrNull()?.coordinator?.handleIncomingWsControl(payload)
                 }
             }
+
+            MessageType.CALL_ACTION_REQUEST.wireValue -> {
+                if (sessionAuthenticated.get()) {
+                    CallSyncBridge.getOrNull()?.handleIncomingActionRequest(payload)
+                }
+            }
         }
     }
 
@@ -347,8 +429,9 @@ class MacConnectWebSocketClient(
                     put("notificationSync", NotificationSyncBridge.listenerConnected && NotificationSyncBridge.getPolicy().syncEnabled)
                     put("safFiles", safFilesAuthorized)
                     put("mediaStorePhotos", mediaPhotosAuthorized)
-                    put("callNotifications", false)
-                    put("callControlRole", "none")
+                    val callCtrl = CallSyncBridge.getOrNull()
+                    put("callNotifications", callCtrl != null && callCtrl.getPolicy().syncEnabled && callCtrl.hasPhoneStatePermission())
+                    put("callControlRole", callCtrl?.detectCallControlRole() ?: "none")
                     put("clipboardPush", ClipboardSyncBridge.getOrNull()?.getPolicy()?.syncEnabled == true)
                 },
             )
@@ -419,5 +502,8 @@ class MacConnectWebSocketClient(
             val exp = (attempt - 1).coerceIn(0, 5)
             return (1L shl exp).coerceAtMost(30L)
         }
+
+        fun shouldReconnectAfterClose(closeCode: Int): Boolean =
+            closeCode != 4001 && closeCode != 4003
     }
 }

@@ -12,6 +12,9 @@ public struct MacConnectApp: App {
         WindowGroup("MacConnect", id: "main") {
             RootSplitView(coordinator: coordinator)
                 .frame(minWidth: 860, minHeight: 560)
+                .onAppear {
+                    appDelegate.coordinator = coordinator
+                }
         }
         .defaultSize(width: 1080, height: 720)
         .commands {
@@ -43,6 +46,22 @@ public struct MacConnectApp: App {
                     Text("\(device.displayName) (\(device.model))")
                         .font(.subheadline)
                         .foregroundStyle(.secondary)
+                    if let batt = coordinator.deviceStatusStore.battery {
+                        Label(
+                            "\(batt.levelPercent)% • \(batt.isCharging ? "Charging" : "On Battery")",
+                            systemImage: batt.isCharging ? "battery.100.bolt" : "battery.100"
+                        )
+                        .font(.caption)
+                        .foregroundStyle(.secondary)
+                    }
+                    if !coordinator.callStore.activeAlerts.isEmpty {
+                        Label(
+                            "\(coordinator.callStore.activeAlerts.count) active call alert(s)",
+                            systemImage: "phone.arrow.down.left.fill"
+                        )
+                        .font(.caption)
+                        .foregroundStyle(.green)
+                    }
                 } else {
                     Text("No paired Android device")
                         .font(.subheadline)
@@ -52,6 +71,24 @@ public struct MacConnectApp: App {
                 Divider()
 
                 Button("Open MacConnect") {
+                    NSApp.activate(ignoringOtherApps: true)
+                    openWindow(id: "main")
+                }
+
+                Button("Notifications (\(coordinator.notificationStore.notifications.count))") {
+                    coordinator.selectedSection = .notifications
+                    NSApp.activate(ignoringOtherApps: true)
+                    openWindow(id: "main")
+                }
+
+                Button("Screen Mirroring") {
+                    coordinator.selectedSection = .screenMirroring
+                    NSApp.activate(ignoringOtherApps: true)
+                    openWindow(id: "main")
+                }
+
+                Button("Device Status") {
+                    coordinator.selectedSection = .device
                     NSApp.activate(ignoringOtherApps: true)
                     openWindow(id: "main")
                 }

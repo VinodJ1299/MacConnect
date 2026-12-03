@@ -58,6 +58,16 @@ public final class AppCoordinator {
     public var remoteSafFilesEnabled: Bool = false
     public var remoteMediaPhotosEnabled: Bool = false
 
+    // Phase 9 — Screen Mirroring state
+    public let screenMirrorStore: ScreenMirrorStore
+
+    // Phase 10 — Device Status, Battery & System Information
+    public let deviceStatusStore: DeviceStatusStore
+
+    // Phase 11 — Call Notifications & Integration
+    public let callStore: CallStore
+    public var remoteCallNotificationsEnabled: Bool = false
+
     public let settings: SettingsStore
     private let discoveryService: DiscoveryServiceProtocol
     private let sessionManager: SessionManagerProtocol
@@ -72,6 +82,7 @@ public final class AppCoordinator {
     private var macServer: MacServer?
     private var qrCountdownTask: Task<Void, Never>?
     private var pasteboardMonitorTask: Task<Void, Never>?
+    private var workspaceObservers: [NSObjectProtocol] = []
 
     public init(
         settings: SettingsStore? = nil,
@@ -84,9 +95,13 @@ public final class AppCoordinator {
         clipboardStore: ClipboardSyncStore? = nil,
         fileConsentBridge: MacFileConsentBridgeProtocol? = nil,
         fileTransferStore: FileTransferStore? = nil,
+        screenMirrorStore: ScreenMirrorStore? = nil,
+        deviceStatusStore: DeviceStatusStore? = nil,
+        callStore: CallStore? = nil,
         logger: AppLogger = .shared
     ) {
-        self.settings = settings ?? SettingsStore()
+        let resolvedSettings = settings ?? SettingsStore()
+        self.settings = resolvedSettings
         self.logger = logger
         self.discoveryService = discoveryService ?? BonjourDiscoveryService(logger: logger)
         self.sessionManager = sessionManager ?? DeviceSessionManager(logger: logger)
@@ -107,8 +122,16 @@ public final class AppCoordinator {
         }
         engine.setAuthorizedDownloadDirectory(resolvedFileStore.authorizedDownloadDirectory)
         self.fileTransferEngine = engine
+        self.screenMirrorStore = screenMirrorStore ?? ScreenMirrorStore(
+            adbPath: resolvedSettings.adbExecutablePath,
+            scrcpyPath: resolvedSettings.scrcpyExecutablePath,
+            logger: logger
+        )
+        self.deviceStatusStore = deviceStatusStore ?? DeviceStatusStore()
+        self.callStore = callStore ?? CallStore()
         self.systemNotificationAuthStatus = resolvedBridge.authorizationStatus
         loadInitialState()
+        registerSleepWakeObservers()
     }
 
     public func loadInitialState() {
@@ -166,6 +189,7 @@ public final class AppCoordinator {
                         } else {
                             self.connectionState = state
                         }
+                        self.deviceStatusStore.handleConnectionState(self.connectionState)
                         if state == .connected {
                             self.lastSyncDate = Date()
                             self.clearQRDisplay()
@@ -176,6 +200,8 @@ public final class AppCoordinator {
                             self.remoteClipboardSyncEnabled = false
                             self.remoteSafFilesEnabled = false
                             self.remoteMediaPhotosEnabled = false
+                            self.remoteCallNotificationsEnabled = false
+                            self.callStore.handleTransportDisconnected()
                             self.stopPasteboardMonitorLoop()
                         }
                         self.refreshLogs()
@@ -188,6 +214,7 @@ public final class AppCoordinator {
                         self.remoteClipboardSyncEnabled = info.capabilities.clipboardPush
                         self.remoteSafFilesEnabled = info.capabilities.safFiles
                         self.remoteMediaPhotosEnabled = info.capabilities.mediaStorePhotos
+                        self.remoteCallNotificationsEnabled = info.capabilities.callNotifications
                         self.logger.log(
                             .info,
                             category: "Clipboard",
@@ -209,13 +236,16 @@ public final class AppCoordinator {
                             self.pairedDevice = updated
                         }
                         self.lastSyncDate = Date()
+                        self.deviceStatusStore.handleDeviceInfo(info)
                         self.refreshLogs()
                     }
                 },
                 onHeartbeatRTT: { [weak self] rtt in
                     Task { @MainActor [weak self] in
+                        let now = Date()
                         self?.lastHeartbeatRTTMs = rtt
-                        self?.lastSyncDate = Date()
+                        self?.lastSyncDate = now
+                        self?.deviceStatusStore.recordSync(at: now)
                     }
                 },
                 onPeerRevoked: { [weak self] in
@@ -236,6 +266,9 @@ public final class AppCoordinator {
                         self.clipboardStore.clearHistoryAndReset()
                         self.fileTransferEngine.purgeAllOnRevocationOrDisconnect(clearAuthorizedDirectory: true)
                         self.fileTransferStore.clearAllOnRevocation(clearAuthorizedDirectory: true)
+                        self.deviceStatusStore.clearAll()
+                        self.callStore.clearAll()
+                        self.remoteCallNotificationsEnabled = false
                         self.refreshLogs()
                     }
                 },
@@ -300,6 +333,26 @@ public final class AppCoordinator {
                 onFileTransferControl: { [weak self] _ in
                     Task { @MainActor [weak self] in
                         self?.refreshLogs()
+                    }
+                },
+                onBatteryTelemetry: { [weak self] telemetry in
+                    Task { @MainActor [weak self] in
+                        self?.deviceStatusStore.handleBatteryTelemetry(telemetry)
+                        self?.lastSyncDate = Date()
+                    }
+                },
+                onDeviceSystemProfile: { [weak self] profile in
+                    Task { @MainActor [weak self] in
+                        self?.deviceStatusStore.handleSystemProfile(profile)
+                        self?.lastSyncDate = Date()
+                    }
+                },
+                onCallEvent: { [weak self] callEvent in
+                    Task { @MainActor [weak self] in
+                        guard let self else { return }
+                        self.callStore.handleCallEvent(callEvent)
+                        self.lastSyncDate = Date()
+                        self.refreshLogs()
                     }
                 }
             )
@@ -839,9 +892,20 @@ public final class AppCoordinator {
                 title: "scrcpy & ADB Tooling",
                 symbolName: "iphone.and.arrow.forward",
                 statusText: (settings.adbExists && settings.scrcpyExists)
-                    ? "Tools Detected (Phase 9)"
+                    ? (screenMirrorStore.sessionState == .running
+                        ? "Mirroring Active"
+                        : "Ready (\(screenMirrorStore.devices.count) ADB)")
                     : "Configure Tool Paths",
                 isAvailableNow: settings.adbExists && settings.scrcpyExists
+            ),
+            FeatureIndicator(
+                id: "device",
+                title: "Device & Battery",
+                symbolName: "battery.100",
+                statusText: connectionState.isConnected
+                    ? (deviceStatusStore.battery.map { "\($0.levelPercent)% • \($0.isCharging ? "Charging" : "Battery")" } ?? "Connected")
+                    : "Ready (Phase 10)",
+                isAvailableNow: true
             ),
             FeatureIndicator(
                 id: "notifications",
@@ -876,9 +940,60 @@ public final class AppCoordinator {
                 id: "calls",
                 title: "Call Alerts (L1/L2)",
                 symbolName: "phone",
-                statusText: "Phase 11 (Audio N/A)",
-                isAvailableNow: false
+                statusText: connectionState.isConnected
+                    ? (remoteCallNotificationsEnabled ? "Level 1 Alerts Active" : "Android Access Needed")
+                    : "Ready (Phase 11)",
+                isAvailableNow: true
             ),
         ]
+    }
+
+    public func sendCallAction(callId: String, action: CallActionType) {
+        guard connectionState.isConnected, callStore.canPerformAction(action, for: callId) else {
+            logger.log(.warning, category: "Calls", "Blocked unsupported call action=\(action.rawValue) id=\(callId.prefix(8))")
+            return
+        }
+        let req = CallActionRequestPayload(callId: callId, action: action)
+        _ = macServer?.sendProtocolEnvelope(type: .callActionRequest, payload: req)
+        logger.log(.info, category: "Calls", "Sent call.action_request action=\(action.rawValue) id=\(callId.prefix(8))")
+    }
+
+    /// Cleanly terminates background tasks, Bonjour discovery, scrcpy mirroring, and TLS server.
+    public func shutdown() {
+        qrCountdownTask?.cancel()
+        qrCountdownTask = nil
+        stopPasteboardMonitorLoop()
+        discoveryService.stopBrowsing()
+        screenMirrorStore.stopMirroring()
+        fileTransferEngine.purgeAllOnRevocationOrDisconnect(clearAuthorizedDirectory: false)
+        macServer?.stop()
+        macServer = nil
+        for observer in workspaceObservers {
+            NSWorkspace.shared.notificationCenter.removeObserver(observer)
+        }
+        workspaceObservers.removeAll()
+        logger.log(.info, category: "Lifecycle", "AppCoordinator shutdown complete")
+    }
+
+    private func registerSleepWakeObservers() {
+        let nc = NSWorkspace.shared.notificationCenter
+        let sleepObs = nc.addObserver(forName: NSWorkspace.willSleepNotification, object: nil, queue: .main) { [weak self] _ in
+            Task { @MainActor [weak self] in
+                self?.stopPasteboardMonitorLoop()
+                self?.logger.log(.info, category: "Lifecycle", "System will sleep; paused background loops")
+            }
+        }
+        let wakeObs = nc.addObserver(forName: NSWorkspace.didWakeNotification, object: nil, queue: .main) { [weak self] _ in
+            Task { @MainActor [weak self] in
+                guard let self else { return }
+                if self.connectionState.isConnected {
+                    self.startPasteboardMonitorLoop()
+                } else if self.settings.autoDiscoveryEnabled {
+                    self.startDiscovery()
+                }
+                self.logger.log(.info, category: "Lifecycle", "System did wake; restored background state")
+            }
+        }
+        workspaceObservers = [sleepObs, wakeObs]
     }
 }

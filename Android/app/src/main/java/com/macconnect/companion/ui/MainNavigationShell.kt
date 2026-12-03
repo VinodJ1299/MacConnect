@@ -10,6 +10,7 @@ import androidx.compose.foundation.layout.height
 import androidx.compose.foundation.layout.padding
 import androidx.compose.foundation.lazy.LazyColumn
 import androidx.compose.foundation.lazy.items
+import androidx.compose.material3.AlertDialog
 import androidx.compose.material3.Button
 import androidx.compose.material3.Card
 import androidx.compose.material3.CenterAlignedTopAppBar
@@ -23,6 +24,10 @@ import androidx.compose.material3.Switch
 import androidx.compose.material3.Text
 import androidx.compose.material3.TextButton
 import androidx.compose.runtime.Composable
+import androidx.compose.runtime.getValue
+import androidx.compose.runtime.mutableStateOf
+import androidx.compose.runtime.remember
+import androidx.compose.runtime.setValue
 import androidx.compose.ui.Modifier
 import androidx.compose.ui.text.font.FontFamily
 import androidx.compose.ui.unit.dp
@@ -41,6 +46,7 @@ fun MainNavigationShell(
     onOpenNotificationListenerSettings: () -> Unit,
     onOpenBatterySettings: () -> Unit,
     onRequestMediaPermission: () -> Unit = {},
+    onRequestPhoneStatePermission: () -> Unit = {},
     onAddSafFolder: () -> Unit = {},
     onPickPhotosToSend: () -> Unit = {},
     onPickFilesToSend: () -> Unit = {},
@@ -106,6 +112,7 @@ fun MainNavigationShell(
                     onOpenNotificationListenerSettings = onOpenNotificationListenerSettings,
                     onOpenBatterySettings = onOpenBatterySettings,
                     onRequestMediaAndSafAccess = onRequestMediaPermission,
+                    onRequestPhoneStatePermission = onRequestPhoneStatePermission,
                 )
                 CompanionDestination.DIAGNOSTICS -> DiagnosticsTab(state)
             }
@@ -182,8 +189,31 @@ private fun StatusTab(
                                     Text("Connect")
                                 }
                             }
-                            OutlinedButton(onClick = state::revokePairedMac) {
+                            var showRevokeConfirm by remember { mutableStateOf(false) }
+                            OutlinedButton(onClick = { showRevokeConfirm = true }) {
                                 Text("Revoke Trust")
+                            }
+                            if (showRevokeConfirm) {
+                                AlertDialog(
+                                    onDismissRequest = { showRevokeConfirm = false },
+                                    title = { Text("Revoke Mac Trust?") },
+                                    text = { Text("This will disconnect MacConnect, delete stored pairing keys and tokens, and require a new QR pairing to reconnect.") },
+                                    confirmButton = {
+                                        Button(
+                                            onClick = {
+                                                showRevokeConfirm = false
+                                                state.revokePairedMac()
+                                            },
+                                        ) {
+                                            Text("Revoke")
+                                        }
+                                    },
+                                    dismissButton = {
+                                        TextButton(onClick = { showRevokeConfirm = false }) {
+                                            Text("Cancel")
+                                        }
+                                    },
+                                )
                             }
                         }
                     }
@@ -330,6 +360,56 @@ private fun StatusTab(
                             style = MaterialTheme.typography.bodySmall,
                             color = MaterialTheme.colorScheme.primary,
                         )
+                    }
+                }
+            }
+        }
+
+        item {
+            Card(modifier = Modifier.fillMaxWidth()) {
+                Column(modifier = Modifier.padding(16.dp), verticalArrangement = Arrangement.spacedBy(8.dp)) {
+                    Text("Call Alerts (Level 1)", style = MaterialTheme.typography.titleMedium)
+                    Text(
+                        if (state.phoneStateGranted) {
+                            "Phone-state permission granted. Call audio forwarding and remote answer require Dialer role and remain disabled."
+                        } else {
+                            "Optional: grant Read Phone State in Permissions to alert your Mac on incoming/missed calls."
+                        },
+                        style = MaterialTheme.typography.bodySmall,
+                        color = MaterialTheme.colorScheme.onSurfaceVariant,
+                    )
+                    Row(
+                        modifier = Modifier.fillMaxWidth(),
+                        horizontalArrangement = Arrangement.SpaceBetween,
+                    ) {
+                        Text("Enable Call Alerts", modifier = Modifier.weight(1f))
+                        Switch(
+                            checked = state.callPolicy.syncEnabled,
+                            enabled = state.phoneStateGranted,
+                            onCheckedChange = state::setCallSyncEnabled,
+                        )
+                    }
+                    if (state.callPolicy.syncEnabled && state.phoneStateGranted) {
+                        Row(
+                            modifier = Modifier.fillMaxWidth(),
+                            horizontalArrangement = Arrangement.SpaceBetween,
+                        ) {
+                            Text("Include Caller Label", modifier = Modifier.weight(1f))
+                            Switch(
+                                checked = state.callPolicy.showCallerName,
+                                onCheckedChange = state::setCallShowCallerName,
+                            )
+                        }
+                        Row(
+                            modifier = Modifier.fillMaxWidth(),
+                            horizontalArrangement = Arrangement.SpaceBetween,
+                        ) {
+                            Text("Notify Missed Calls", modifier = Modifier.weight(1f))
+                            Switch(
+                                checked = state.callPolicy.notifyMissedCalls,
+                                onCheckedChange = state::setCallNotifyMissed,
+                            )
+                        }
                     }
                 }
             }

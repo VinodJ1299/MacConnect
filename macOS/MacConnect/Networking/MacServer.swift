@@ -27,6 +27,9 @@ public final class MacServer: @unchecked Sendable {
         public let onFileRootsUpdated: @Sendable ([SafRootPayload]) -> Void
         public let onFileTransferProgress: @Sendable (FileTransferProgressPayload) -> Void
         public let onFileTransferControl: @Sendable (FileTransferControlPayload) -> Void
+        public let onBatteryTelemetry: @Sendable (BatteryTelemetryPayload) -> Void
+        public let onDeviceSystemProfile: @Sendable (DeviceSystemProfilePayload) -> Void
+        public let onCallEvent: @Sendable (CallEventPayload) -> Void
 
         public init(
             onListenerReady: @escaping @Sendable (UInt16) -> Void,
@@ -41,7 +44,10 @@ public final class MacServer: @unchecked Sendable {
             onClipboardAck: @escaping @Sendable (ClipboardAckPayload) -> Void = { _ in },
             onFileRootsUpdated: @escaping @Sendable ([SafRootPayload]) -> Void = { _ in },
             onFileTransferProgress: @escaping @Sendable (FileTransferProgressPayload) -> Void = { _ in },
-            onFileTransferControl: @escaping @Sendable (FileTransferControlPayload) -> Void = { _ in }
+            onFileTransferControl: @escaping @Sendable (FileTransferControlPayload) -> Void = { _ in },
+            onBatteryTelemetry: @escaping @Sendable (BatteryTelemetryPayload) -> Void = { _ in },
+            onDeviceSystemProfile: @escaping @Sendable (DeviceSystemProfilePayload) -> Void = { _ in },
+            onCallEvent: @escaping @Sendable (CallEventPayload) -> Void = { _ in }
         ) {
             self.onListenerReady = onListenerReady
             self.onListenerFailed = onListenerFailed
@@ -56,6 +62,9 @@ public final class MacServer: @unchecked Sendable {
             self.onFileRootsUpdated = onFileRootsUpdated
             self.onFileTransferProgress = onFileTransferProgress
             self.onFileTransferControl = onFileTransferControl
+            self.onBatteryTelemetry = onBatteryTelemetry
+            self.onDeviceSystemProfile = onDeviceSystemProfile
+            self.onCallEvent = onCallEvent
         }
     }
 
@@ -326,6 +335,22 @@ public final class MacServer: @unchecked Sendable {
                 )
             )
             sendHTTPJSON(on: connection, statusCode: 200, statusText: "OK", body: macInfo)
+            return
+        }
+
+        if req.method == "POST", req.path == "/v1/device/system-profile" {
+            guard let rawProfile = try? JSONDecoder().decode(DeviceSystemProfilePayload.self, from: req.body),
+                  let validated = rawProfile.validated() else {
+                sendHTTPJSON(
+                    on: connection,
+                    statusCode: 400,
+                    statusText: "Bad Request",
+                    body: ErrorPayload(code: .invalidEnvelope, category: "telemetry", message: "Invalid system profile", retryable: false, retryAfterMs: nil, details: nil)
+                )
+                return
+            }
+            callbacks.onDeviceSystemProfile(validated)
+            sendHTTPJSON(on: connection, statusCode: 200, statusText: "OK", body: ["accepted": true])
             return
         }
 
@@ -659,6 +684,26 @@ public final class MacServer: @unchecked Sendable {
         case .deviceInfo:
             if let infoEnv = try? JSONDecoder().decode(ProtocolEnvelope<DeviceInfoPayload>.self, from: data) {
                 callbacks.onDeviceInfoUpdated(infoEnv.payload)
+            }
+        case .telemetryBattery:
+            if let battEnv = try? JSONDecoder().decode(ProtocolEnvelope<BatteryTelemetryPayload>.self, from: data),
+               let validated = battEnv.payload.validated() {
+                logger.log(
+                    .debug,
+                    category: "Telemetry",
+                    "Received telemetry.battery level=\(validated.levelPercent)% charging=\(validated.isCharging)"
+                )
+                callbacks.onBatteryTelemetry(validated)
+            }
+        case .callEvent:
+            if let callEnv = try? JSONDecoder().decode(ProtocolEnvelope<CallEventPayload>.self, from: data),
+               let validated = callEnv.payload.validated() {
+                logger.log(
+                    .info,
+                    category: "Calls",
+                    "Received call.event state=\(validated.state.rawValue) id=\(validated.callId.prefix(8)) level=\(validated.capabilityLevel.rawValue)"
+                )
+                callbacks.onCallEvent(validated)
             }
         case .notificationPosted:
             if let noteEnv = try? JSONDecoder().decode(ProtocolEnvelope<NotificationPostedPayload>.self, from: data) {

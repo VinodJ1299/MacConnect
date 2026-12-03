@@ -29,6 +29,7 @@ fun PermissionsOnboardingScreen(
     onOpenNotificationListenerSettings: () -> Unit,
     onOpenBatterySettings: () -> Unit,
     onRequestMediaAndSafAccess: () -> Unit = {},
+    onRequestPhoneStatePermission: () -> Unit = {},
     modifier: Modifier = Modifier,
 ) {
     LazyColumn(
@@ -98,6 +99,11 @@ fun PermissionsOnboardingScreen(
                         Spacer(modifier = Modifier.height(10.dp))
                         Button(onClick = onRequestMediaAndSafAccess) {
                             Text(if (item.isGranted) "Manage Media & Folders" else "Grant Media Access")
+                        }
+                    } else if (item.category == PermissionCategory.CALL_NOTIFICATIONS && !item.isGranted) {
+                        Spacer(modifier = Modifier.height(10.dp))
+                        Button(onClick = onRequestPhoneStatePermission) {
+                            Text("Allow Call State Alerts")
                         }
                     }
                 }

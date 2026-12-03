@@ -47,6 +47,20 @@
 		100000010000000000000024 /* NotificationSyncTests.swift in Sources */ = {isa = PBXBuildFile; fileRef = 200000010000000000000024 /* NotificationSyncTests.swift */; };
 		100000010000000000000025 /* ClipboardSyncTests.swift in Sources */ = {isa = PBXBuildFile; fileRef = 200000010000000000000025 /* ClipboardSyncTests.swift */; };
 		10000001000000000000002C /* FileTransferTests.swift in Sources */ = {isa = PBXBuildFile; fileRef = 20000001000000000000002A /* FileTransferTests.swift */; };
+		10000001000000000000002D /* AdbController.swift in Sources */ = {isa = PBXBuildFile; fileRef = 20000001000000000000002B /* AdbController.swift */; };
+		10000001000000000000002E /* ScrcpyProcessManager.swift in Sources */ = {isa = PBXBuildFile; fileRef = 20000001000000000000002C /* ScrcpyProcessManager.swift */; };
+		10000001000000000000002F /* ScreenMirrorStore.swift in Sources */ = {isa = PBXBuildFile; fileRef = 20000001000000000000002D /* ScreenMirrorStore.swift */; };
+		100000010000000000000030 /* ScreenMirroringView.swift in Sources */ = {isa = PBXBuildFile; fileRef = 20000001000000000000002E /* ScreenMirroringView.swift */; };
+		100000010000000000000031 /* ScreenMirroringTests.swift in Sources */ = {isa = PBXBuildFile; fileRef = 20000001000000000000002F /* ScreenMirroringTests.swift */; };
+		100000010000000000000032 /* DeviceTelemetryModels.swift in Sources */ = {isa = PBXBuildFile; fileRef = 200000010000000000000030 /* DeviceTelemetryModels.swift */; };
+		100000010000000000000033 /* DeviceStatusStore.swift in Sources */ = {isa = PBXBuildFile; fileRef = 200000010000000000000031 /* DeviceStatusStore.swift */; };
+		100000010000000000000034 /* DeviceView.swift in Sources */ = {isa = PBXBuildFile; fileRef = 200000010000000000000032 /* DeviceView.swift */; };
+		100000010000000000000035 /* DeviceStatusTests.swift in Sources */ = {isa = PBXBuildFile; fileRef = 200000010000000000000033 /* DeviceStatusTests.swift */; };
+		100000010000000000000036 /* CallPayloads.swift in Sources */ = {isa = PBXBuildFile; fileRef = 200000010000000000000034 /* CallPayloads.swift */; };
+		100000010000000000000037 /* CallStore.swift in Sources */ = {isa = PBXBuildFile; fileRef = 200000010000000000000035 /* CallStore.swift */; };
+		100000010000000000000038 /* CallsView.swift in Sources */ = {isa = PBXBuildFile; fileRef = 200000010000000000000036 /* CallsView.swift */; };
+		100000010000000000000039 /* CallSyncTests.swift in Sources */ = {isa = PBXBuildFile; fileRef = 200000010000000000000037 /* CallSyncTests.swift */; };
+		10000001000000000000003A /* EndToEndIntegrationTests.swift in Sources */ = {isa = PBXBuildFile; fileRef = 200000010000000000000038 /* EndToEndIntegrationTests.swift */; };
 /* End PBXBuildFile section */
 
 /* Begin PBXContainerItemProxy section */
@@ -102,6 +116,20 @@
 		200000010000000000000024 /* NotificationSyncTests.swift */ = {isa = PBXFileReference; lastKnownFileType = sourcecode.swift; path = NotificationSyncTests.swift; sourceTree = "<group>"; };
 		200000010000000000000025 /* ClipboardSyncTests.swift */ = {isa = PBXFileReference; lastKnownFileType = sourcecode.swift; path = ClipboardSyncTests.swift; sourceTree = "<group>"; };
 		20000001000000000000002A /* FileTransferTests.swift */ = {isa = PBXFileReference; lastKnownFileType = sourcecode.swift; path = FileTransferTests.swift; sourceTree = "<group>"; };
+		20000001000000000000002B /* AdbController.swift */ = {isa = PBXFileReference; lastKnownFileType = sourcecode.swift; path = AdbController.swift; sourceTree = "<group>"; };
+		20000001000000000000002C /* ScrcpyProcessManager.swift */ = {isa = PBXFileReference; lastKnownFileType = sourcecode.swift; path = ScrcpyProcessManager.swift; sourceTree = "<group>"; };
+		20000001000000000000002D /* ScreenMirrorStore.swift */ = {isa = PBXFileReference; lastKnownFileType = sourcecode.swift; path = ScreenMirrorStore.swift; sourceTree = "<group>"; };
+		20000001000000000000002E /* ScreenMirroringView.swift */ = {isa = PBXFileReference; lastKnownFileType = sourcecode.swift; path = ScreenMirroringView.swift; sourceTree = "<group>"; };
+		20000001000000000000002F /* ScreenMirroringTests.swift */ = {isa = PBXFileReference; lastKnownFileType = sourcecode.swift; path = ScreenMirroringTests.swift; sourceTree = "<group>"; };
+		200000010000000000000030 /* DeviceTelemetryModels.swift */ = {isa = PBXFileReference; lastKnownFileType = sourcecode.swift; path = DeviceTelemetryModels.swift; sourceTree = "<group>"; };
+		200000010000000000000031 /* DeviceStatusStore.swift */ = {isa = PBXFileReference; lastKnownFileType = sourcecode.swift; path = DeviceStatusStore.swift; sourceTree = "<group>"; };
+		200000010000000000000032 /* DeviceView.swift */ = {isa = PBXFileReference; lastKnownFileType = sourcecode.swift; path = DeviceView.swift; sourceTree = "<group>"; };
+		200000010000000000000033 /* DeviceStatusTests.swift */ = {isa = PBXFileReference; lastKnownFileType = sourcecode.swift; path = DeviceStatusTests.swift; sourceTree = "<group>"; };
+		200000010000000000000034 /* CallPayloads.swift */ = {isa = PBXFileReference; lastKnownFileType = sourcecode.swift; path = CallPayloads.swift; sourceTree = "<group>"; };
+		200000010000000000000035 /* CallStore.swift */ = {isa = PBXFileReference; lastKnownFileType = sourcecode.swift; path = CallStore.swift; sourceTree = "<group>"; };
+		200000010000000000000036 /* CallsView.swift */ = {isa = PBXFileReference; lastKnownFileType = sourcecode.swift; path = CallsView.swift; sourceTree = "<group>"; };
+		200000010000000000000037 /* CallSyncTests.swift */ = {isa = PBXFileReference; lastKnownFileType = sourcecode.swift; path = CallSyncTests.swift; sourceTree = "<group>"; };
+		200000010000000000000038 /* EndToEndIntegrationTests.swift */ = {isa = PBXFileReference; lastKnownFileType = sourcecode.swift; path = EndToEndIntegrationTests.swift; sourceTree = "<group>"; };
 		2000000100000000000000F1 /* MacConnect.app */ = {isa = PBXFileReference; explicitFileType = wrapper.application; includeInIndex = 0; path = MacConnect.app; sourceTree = BUILT_PRODUCTS_DIR; };
 		2000000100000000000000F2 /* MacConnectTests.xctest */ = {isa = PBXFileReference; explicitFileType = wrapper.cfbundle; includeInIndex = 0; path = MacConnectTests.xctest; sourceTree = BUILT_PRODUCTS_DIR; };
 /* End PBXFileReference section */
@@ -145,6 +173,8 @@
 				60000001000000000000000D /* Notifications */,
 				60000001000000000000000E /* Clipboard */,
 				60000001000000000000000F /* Files */,
+				600000010000000000000010 /* ScreenMirroring */,
+				600000010000000000000011 /* Calls */,
 				600000010000000000000009 /* Device */,
 				60000001000000000000000A /* Resources */,
 			);
@@ -170,6 +200,9 @@
 				20000001000000000000001B /* NotificationsView.swift */,
 				20000001000000000000001F /* ClipboardView.swift */,
 				200000010000000000000029 /* FilesView.swift */,
+				20000001000000000000002E /* ScreenMirroringView.swift */,
+				200000010000000000000032 /* DeviceView.swift */,
+				200000010000000000000036 /* CallsView.swift */,
 			);
 			path = Views;
 			sourceTree = "<group>";
@@ -247,10 +280,31 @@
 			path = Files;
 			sourceTree = "<group>";
 		};
+		600000010000000000000010 /* ScreenMirroring */ = {
+			isa = PBXGroup;
+			children = (
+				20000001000000000000002B /* AdbController.swift */,
+				20000001000000000000002C /* ScrcpyProcessManager.swift */,
+				20000001000000000000002D /* ScreenMirrorStore.swift */,
+			);
+			path = ScreenMirroring;
+			sourceTree = "<group>";
+		};
+		600000010000000000000011 /* Calls */ = {
+			isa = PBXGroup;
+			children = (
+				200000010000000000000034 /* CallPayloads.swift */,
+				200000010000000000000035 /* CallStore.swift */,
+			);
+			path = Calls;
+			sourceTree = "<group>";
+		};
 		600000010000000000000009 /* Device */ = {
 			isa = PBXGroup;
 			children = (
 				200000010000000000000010 /* SessionManager.swift */,
+				200000010000000000000030 /* DeviceTelemetryModels.swift */,
+				200000010000000000000031 /* DeviceStatusStore.swift */,
 			);
 			path = Device;
 			sourceTree = "<group>";
@@ -273,6 +327,10 @@
 				200000010000000000000024 /* NotificationSyncTests.swift */,
 				200000010000000000000025 /* ClipboardSyncTests.swift */,
 				20000001000000000000002A /* FileTransferTests.swift */,
+				20000001000000000000002F /* ScreenMirroringTests.swift */,
+				200000010000000000000033 /* DeviceStatusTests.swift */,
+				200000010000000000000037 /* CallSyncTests.swift */,
+				200000010000000000000038 /* EndToEndIntegrationTests.swift */,
 			);
 			path = MacConnectTests;
 			sourceTree = "<group>";
@@ -390,6 +448,16 @@
 				100000010000000000000020 /* FileTransferEngine.swift in Sources */,
 				10000001000000000000002A /* FileTransferStore.swift in Sources */,
 				10000001000000000000002B /* FilesView.swift in Sources */,
+				10000001000000000000002D /* AdbController.swift in Sources */,
+				10000001000000000000002E /* ScrcpyProcessManager.swift in Sources */,
+				10000001000000000000002F /* ScreenMirrorStore.swift in Sources */,
+				100000010000000000000030 /* ScreenMirroringView.swift in Sources */,
+				100000010000000000000032 /* DeviceTelemetryModels.swift in Sources */,
+				100000010000000000000033 /* DeviceStatusStore.swift in Sources */,
+				100000010000000000000034 /* DeviceView.swift in Sources */,
+				100000010000000000000036 /* CallPayloads.swift in Sources */,
+				100000010000000000000037 /* CallStore.swift in Sources */,
+				100000010000000000000038 /* CallsView.swift in Sources */,
 			);
 			runOnlyForDeploymentPostprocessing = 0;
 		};
@@ -403,6 +471,10 @@
 				100000010000000000000024 /* NotificationSyncTests.swift in Sources */,
 				100000010000000000000025 /* ClipboardSyncTests.swift in Sources */,
 				10000001000000000000002C /* FileTransferTests.swift in Sources */,
+				100000010000000000000031 /* ScreenMirroringTests.swift in Sources */,
+				100000010000000000000035 /* DeviceStatusTests.swift in Sources */,
+				100000010000000000000039 /* CallSyncTests.swift in Sources */,
+				10000001000000000000003A /* EndToEndIntegrationTests.swift in Sources */,
 			);
 			runOnlyForDeploymentPostprocessing = 0;
 		};

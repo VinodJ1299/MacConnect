@@ -85,6 +85,11 @@ class MainActivity : ComponentActivity() {
             ) {
                 appState.refreshState()
             }
+            val phoneStatePermissionLauncher = rememberLauncherForActivityResult(
+                contract = ActivityResultContracts.RequestPermission(),
+            ) {
+                appState.refreshState()
+            }
             val addSafFolderLauncher = rememberLauncherForActivityResult(
                 contract = ActivityResultContracts.OpenDocumentTree(),
             ) { uri ->
@@ -138,6 +143,9 @@ class MainActivity : ComponentActivity() {
                             else -> arrayOf(Manifest.permission.READ_EXTERNAL_STORAGE)
                         }
                         mediaPermissionLauncher.launch(perms)
+                    },
+                    onRequestPhoneStatePermission = {
+                        phoneStatePermissionLauncher.launch(Manifest.permission.READ_PHONE_STATE)
                     },
                     onAddSafFolder = {
                         addSafFolderLauncher.launch(null)

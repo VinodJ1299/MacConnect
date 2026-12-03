@@ -7,6 +7,7 @@ enum class PermissionCategory {
     NOTIFICATION_LISTENER_ACCESS,
     BATTERY_OPTIMIZATION,
     MEDIA_AND_SAF_ACCESS,
+    CALL_NOTIFICATIONS,
 }
 
 data class PermissionRationaleItem(
@@ -29,6 +30,7 @@ object PermissionOnboardingBuilder {
         cameraGranted: Boolean = false,
         notificationListenerGranted: Boolean = false,
         mediaAndSafGranted: Boolean = false,
+        phoneStateGranted: Boolean = false,
         batteryOptimizationIgnored: Boolean,
     ): List<PermissionRationaleItem> {
         return buildList {
@@ -92,6 +94,16 @@ object PermissionOnboardingBuilder {
                     phaseNote = "Active in Phase 8",
                     isRequiredNow = false,
                     isGranted = mediaAndSafGranted,
+                ),
+            )
+            add(
+                PermissionRationaleItem(
+                    category = PermissionCategory.CALL_NOTIFICATIONS,
+                    title = "Phone Call Alerts (Read Phone State)",
+                    rationale = "Detects incoming, active, ended, and missed call states to alert your Mac. Caller info respects your privacy filter; call audio forwarding is unsupported by Android.",
+                    phaseNote = "Active in Phase 11 (Optional)",
+                    isRequiredNow = false,
+                    isGranted = phoneStateGranted,
                 ),
             )
         }

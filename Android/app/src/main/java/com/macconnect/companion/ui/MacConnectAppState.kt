@@ -14,9 +14,12 @@ import androidx.core.app.NotificationManagerCompat
 import androidx.core.content.ContextCompat
 import com.macconnect.companion.clipboard.ClipboardOriginTrigger
 import com.macconnect.companion.clipboard.ClipboardPolicyState
+import com.macconnect.companion.calls.CallFilterPolicy
+import com.macconnect.companion.calls.CallSyncBridge
 import com.macconnect.companion.clipboard.ClipboardSyncBridge
 import com.macconnect.companion.clipboard.ClipboardSyncSummary
 import com.macconnect.companion.device.DeviceCapabilityDetector
+import com.macconnect.companion.device.DeviceTelemetryBridge
 import com.macconnect.companion.device.MacConnectForegroundService
 import com.macconnect.companion.files.AndroidMediaStorePhotoManager
 import com.macconnect.companion.files.AndroidSafStorageManager
@@ -67,6 +70,8 @@ class MacConnectAppState(
     private val pairingClient = PairingClient(keystore)
     private val notificationFilterStore = NotificationFilterStore(appContext)
     private val clipboardController = ClipboardSyncBridge.initialize(appContext)
+    private val telemetryController = DeviceTelemetryBridge.initialize(appContext)
+    private val callController = CallSyncBridge.initialize(appContext)
     private val clipboardPrefs = appContext.getSharedPreferences("macconnect_clipboard_prefs", Context.MODE_PRIVATE)
     private val safManager = AndroidSafStorageManager(appContext)
     private val mediaManager = AndroidMediaStorePhotoManager(appContext)
@@ -106,6 +111,10 @@ class MacConnectAppState(
     var activeTransfers by mutableStateOf<List<AndroidTransferRecord>>(emptyList())
         private set
     var filesFeedbackMessage by mutableStateOf<String?>(null)
+        private set
+    var callPolicy by mutableStateOf(CallFilterPolicy())
+        private set
+    var phoneStateGranted by mutableStateOf(false)
         private set
     var rationales by mutableStateOf<List<PermissionRationaleItem>>(emptyList())
         private set
@@ -209,6 +218,9 @@ class MacConnectAppState(
         safRoots = safManager.listAuthorizedRoots()
         mediaAccessStatus = mediaManager.currentMediaAccessStatus()
         activeTransfers = fileRelay.coordinator.snapshotTransfers()
+        callPolicy = callController.getPolicy()
+        phoneStateGranted = callController.hasPhoneStatePermission()
+        callController.refreshListenerRegistration()
         wsClient.safFilesAuthorized = safRoots.isNotEmpty()
         wsClient.mediaPhotosAuthorized = mediaAccessStatus.isAccessible
         rationales = PermissionOnboardingBuilder.buildRationales(
@@ -217,6 +229,7 @@ class MacConnectAppState(
             cameraGranted = cameraGranted,
             notificationListenerGranted = notificationListenerGranted,
             mediaAndSafGranted = mediaAccessStatus.isAccessible || safRoots.isNotEmpty(),
+            phoneStateGranted = phoneStateGranted,
             batteryOptimizationIgnored = deviceProfile.isBatteryOptimizationIgnored,
         )
         recentLogs = AppLogger.recentEntries()
@@ -497,6 +510,22 @@ class MacConnectAppState(
         MacConnectForegroundService.stop(appContext)
         foregroundServiceRunning = false
         recentLogs = AppLogger.recentEntries()
+    }
+
+    fun setCallSyncEnabled(enabled: Boolean) {
+        callController.updatePolicy(callPolicy.copy(syncEnabled = enabled))
+        callPolicy = callController.getPolicy()
+        wsClient.sendDeviceInfoUpdate(deviceProfile)
+    }
+
+    fun setCallShowCallerName(enabled: Boolean) {
+        callController.updatePolicy(callPolicy.copy(showCallerName = enabled))
+        callPolicy = callController.getPolicy()
+    }
+
+    fun setCallNotifyMissed(enabled: Boolean) {
+        callController.updatePolicy(callPolicy.copy(notifyMissedCalls = enabled))
+        callPolicy = callController.getPolicy()
     }
 
     fun clearError() {

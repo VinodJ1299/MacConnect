@@ -58,13 +58,13 @@ public struct RootSplitView: View {
         case .files:
             FilesView(coordinator: coordinator)
         case .screenMirroring:
-            ScreenMirroringShellView(coordinator: coordinator)
+            ScreenMirroringView(coordinator: coordinator)
         case .calls:
-            CallsShellView(coordinator: coordinator)
+            CallsView(coordinator: coordinator)
         case .clipboard:
             ClipboardView(coordinator: coordinator)
         case .device:
-            DeviceShellView(coordinator: coordinator)
+            DeviceView(coordinator: coordinator)
         case .settings:
             SettingsView(coordinator: coordinator)
         }
